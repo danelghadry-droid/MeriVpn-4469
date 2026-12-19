@@ -7,17 +7,12 @@ import android.os.Bundle
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,16 +38,14 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -143,7 +136,6 @@ fun MeriVpnApp() {
 
     val isConnected = connState == MeriConnState.CONNECTED
     val isConnecting = connState == MeriConnState.CONNECTING
-    val powerInteraction = remember { MutableInteractionSource() }
 
     LaunchedEffect(Unit) {
         delay(1200L)
@@ -151,22 +143,26 @@ fun MeriVpnApp() {
     }
 
     LaunchedEffect(connState) {
-        if (connState == MeriConnState.CONNECTING) {
-            remainingSec = CONNECT_SECONDS
-            while (remainingSec > 0 && connState == MeriConnState.CONNECTING) {
-                delay(1000L)
-                remainingSec -= 1
+        when (connState) {
+            MeriConnState.CONNECTING -> {
+                remainingSec = CONNECT_SECONDS
+                while (remainingSec > 0 && connState == MeriConnState.CONNECTING) {
+                    delay(1000L)
+                    remainingSec -= 1
+                }
+                if (connState == MeriConnState.CONNECTING) {
+                    connState = MeriConnState.CONNECTED
+                }
             }
-            if (connState == MeriConnState.CONNECTING) {
-                connState = MeriConnState.CONNECTED
+            MeriConnState.CONNECTED -> {
+                while (connState == MeriConnState.CONNECTED) {
+                    delay(1000L)
+                    elapsedSec += 1
+                }
             }
-        } else if (connState == MeriConnState.CONNECTED) {
-            while (connState == MeriConnState.CONNECTED) {
-                delay(1000L)
-                elapsedSec += 1
+            MeriConnState.DISCONNECTED -> {
+                remainingSec = CONNECT_SECONDS
             }
-        } else {
-            remainingSec = CONNECT_SECONDS
         }
     }
 
@@ -192,30 +188,18 @@ fun MeriVpnApp() {
     val bgTop = if (prefs.isDark) Color(0xFF140D08) else Color(0xFFF7F4F0)
     val bgBottom = if (prefs.isDark) Color(0xFF0B0705) else Color(0xFFEDE7DF)
 
-    val glassBg = if (prefs.isDark) Color(0xFF21160E).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.78f)
-    val glassBorder = if (prefs.isDark) Color(0xFFE09F5A).copy(alpha = 0.24f) else Color(0xFF0F172A).copy(alpha = 0.12f)
+    val glassBg = if (prefs.isDark) Color(0xFF21160E).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.80f)
+    val glassBorder = if (prefs.isDark) Color(0xFFE09F5A).copy(alpha = 0.28f) else Color(0xFF0F172A).copy(alpha = 0.14f)
     val settingsCardBg = if (prefs.isDark) Color(0xFF1A120C).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f)
 
     val textMain = if (prefs.isDark) Color(0xFFFDF8F2) else Color(0xFF1A1410)
     val textSub = if (prefs.isDark) Color(0xFFD8C3AE).copy(alpha = 0.88f) else Color(0xFF6B5E53)
     val warmAccent = Color(0xFFE09F5A)
-    val ringAccent = if (isConnected) Color(0xFF10B981) else Color(0xFFE59A4C)
-
-    val powerOffsetY by animateDpAsState(
-        targetValue = if (isConnected) (-76).dp else (-16).dp,
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-        label = "power_offset_y"
-    )
-    val statusBottomPadding by animateDpAsState(
-        targetValue = if (isConnected) 48.dp else 28.dp,
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-        label = "status_bottom_padding"
-    )
-    val promoOffsetY by animateDpAsState(
-        targetValue = if (isConnected) (-12).dp else 0.dp,
-        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
-        label = "promo_offset_y"
-    )
+    val ringAccent = when (connState) {
+        MeriConnState.DISCONNECTED -> Color(0xFFE59A4C)
+        MeriConnState.CONNECTING -> Color(0xFFF59E0B)
+        MeriConnState.CONNECTED -> Color(0xFF10B981)
+    }
 
     val videoUri = remember(context.packageName) {
         Uri.parse("android.resource://${context.packageName}/${R.raw.meri_globe_spin}")
@@ -438,6 +422,7 @@ fun MeriVpnApp() {
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
+                        // Header
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -489,41 +474,96 @@ fun MeriVpnApp() {
                             }
                         }
 
+                        // دکمه پاور مستقل در سمت چپ پایین + تایمر کلفت و خوانا بالای آن
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
                         ) {
-                            Box(
+                            Column(
                                 modifier = Modifier
-                                    .offset(y = powerOffsetY)
-                                    .size(164.dp)
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = powerInteraction,
-                                        indication = null
-                                    ) {
-                                        when (connState) {
-                                            MeriConnState.DISCONNECTED -> {
-                                                elapsedSec = 0
-                                                remainingSec = CONNECT_SECONDS
-                                                connState = MeriConnState.CONNECTING
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 6.dp, bottom = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                val hh = (elapsedSec / 3600).toString().padStart(2, '0')
+                                val mm = ((elapsedSec % 3600) / 60).toString().padStart(2, '0')
+                                val ss = (elapsedSec % 60).toString().padStart(2, '0')
+                                val timerText = when {
+                                    isConnecting -> "00:00:${remainingSec.toString().padStart(2, '0')}"
+                                    isConnected -> "$hh:$mm:$ss"
+                                    else -> "00:00:00"
+                                }
+
+                                Surface(
+                                    color = glassBg,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, ringAccent.copy(alpha = 0.55f))
+                                ) {
+                                    Text(
+                                        text = timerText,
+                                        color = if (isConnected) Color(0xFF34D399) else Color.White,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        letterSpacing = 1.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            when (connState) {
+                                                MeriConnState.DISCONNECTED -> {
+                                                    elapsedSec = 0
+                                                    remainingSec = CONNECT_SECONDS
+                                                    connState = MeriConnState.CONNECTING
+                                                }
+                                                MeriConnState.CONNECTING,
+                                                MeriConnState.CONNECTED -> {
+                                                    elapsedSec = 0
+                                                    remainingSec = CONNECT_SECONDS
+                                                    connState = MeriConnState.DISCONNECTED
+                                                }
                                             }
-                                            MeriConnState.CONNECTING,
-                                            MeriConnState.CONNECTED -> {
-                                                elapsedSec = 0
-                                                remainingSec = CONNECT_SECONDS
-                                                connState = MeriConnState.DISCONNECTED
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                                        shape = CircleShape,
+                                        border = BorderStroke(2.dp, ringAccent),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (isConnecting) {
+                                                CircularProgressIndicator(
+                                                    color = ringAccent,
+                                                    strokeWidth = 3.dp,
+                                                    modifier = Modifier.size(36.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.PowerSettingsNew,
+                                                    contentDescription = null,
+                                                    tint = ringAccent,
+                                                    modifier = Modifier.size(36.dp)
+                                                )
                                             }
                                         }
                                     }
-                            )
+                                }
+                            }
 
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = statusBottomPadding),
+                                    .padding(bottom = 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
@@ -533,25 +573,9 @@ fun MeriVpnApp() {
                                         MeriConnState.CONNECTED -> if (prefs.isPersian) "متصل شد" else "Connected"
                                     },
                                     color = if (isConnected) Color.White else textMain,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     fontSize = 22.sp
                                 )
-                                if (isConnecting) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Surface(
-                                        color = glassBg,
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f))
-                                    ) {
-                                        Text(
-                                            if (prefs.isPersian) "اتصال تا ${remainingSec}s دیگر..." else "Connecting in ${remainingSec}s...",
-                                            color = Color(0xFFFBBF24),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
                                 Text(
                                     when (connState) {
                                         MeriConnState.DISCONNECTED -> if (prefs.isPersian) "برای شروع، دکمه اتصال را لمس کنید" else "Tap the connect button to get started"
@@ -564,96 +588,65 @@ fun MeriVpnApp() {
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AnimatedVisibility(visible = isConnected) {
-                                Surface(
-                                    color = glassBg,
-                                    shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .offset(y = promoOffsetY)
-                                ) {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color(0xFFF59E0B))
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    if (prefs.isPersian) "یک ساعت رایگان وصل شو" else "Dedicated server",
-                                                    color = textMain,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                            Text(if (prefs.isPersian) "رایگان" else "Available", color = Color(0xFFF59E0B), fontSize = 12.sp)
+                        // کارت‌های پایین (بدون کادر زرد اضافه)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                color = glassBg,
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.45f) else glassBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Schedule, contentDescription = null, tint = textSub, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (prefs.isPersian) "زمان اتصال" else "Connection time", color = textSub, fontSize = 12.sp)
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    val hh = (elapsedSec / 3600).toString().padStart(2, '0')
+                                    val mm = ((elapsedSec % 3600) / 60).toString().padStart(2, '0')
+                                    val ss = (elapsedSec % 60).toString().padStart(2, '0')
+                                    Text(
+                                        "$hh:$mm:$ss",
+                                        color = if (isConnected) Color(0xFF10B981) else textMain,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 20.sp
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+                                        val path = Path()
+                                        val amp = if (isConnected) 8f else 2f
+                                        for (i in 0..24) {
+                                            val x = (i / 24f) * size.width
+                                            val y = size.height / 2f + sin(i * 0.55f) * amp
+                                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                                         }
-                                        Button(
-                                            onClick = { toastMsg = if (prefs.isPersian) "در حال اتصال..." else "Connecting..." },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF170F09).copy(alpha = 0.68f), contentColor = textMain),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (prefs.isPersian) "فعال‌سازی یک‌ساعته" else "Activate 1-hour pass")
-                                        }
+                                        drawPath(path, ringAccent.copy(alpha = 0.88f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
                                     }
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                Surface(
-                                    color = glassBg,
-                                    shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.45f) else glassBorder),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(Modifier.padding(14.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Schedule, contentDescription = null, tint = textSub, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (prefs.isPersian) "زمان اتصال" else "Connection time", color = textSub, fontSize = 12.sp)
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        val hh = (elapsedSec / 3600).toString().padStart(2, '0')
-                                        val mm = ((elapsedSec % 3600) / 60).toString().padStart(2, '0')
-                                        val ss = (elapsedSec % 60).toString().padStart(2, '0')
-                                        Text("$hh:$mm:$ss", color = if (isConnected) Color(0xFF10B981) else textMain, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                        Spacer(Modifier.height(8.dp))
-                                        Canvas(Modifier.fillMaxWidth().height(34.dp)) {
-                                            val path = Path()
-                                            val amp = if (isConnected) 8f else 2f
-                                            for (i in 0..24) {
-                                                val x = (i / 24f) * size.width
-                                                val y = size.height / 2f + sin(i * 0.55f) * amp
-                                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                                            }
-                                            drawPath(path, ringAccent.copy(alpha = 0.88f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-                                        }
+                            Surface(
+                                color = glassBg,
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.45f) else glassBorder),
+                                modifier = Modifier.weight(1f).clickable {
+                                    updatePrefs {
+                                        if (it.serverId == "3081") it.copy(serverName = "Germany", serverId = "2042", flagEmoji = "🇩🇪")
+                                        else it.copy(serverName = "Netherlands", serverId = "3081", flagEmoji = "🇳🇱")
                                     }
                                 }
-
-                                Surface(
-                                    color = glassBg,
-                                    shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.45f) else glassBorder),
-                                    modifier = Modifier.weight(1f).clickable {
-                                        updatePrefs {
-                                            if (it.serverId == "3081") it.copy(serverName = "Germany", serverId = "2042", flagEmoji = "🇩🇪")
-                                            else it.copy(serverName = "Netherlands", serverId = "3081", flagEmoji = "🇳🇱")
-                                        }
+                            ) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(prefs.flagEmoji, fontSize = 22.sp)
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
                                     }
-                                ) {
-                                    Column(Modifier.padding(14.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(prefs.flagEmoji, fontSize = 22.sp)
-                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
-                                        }
-                                        Spacer(Modifier.height(22.dp))
-                                        Text(if (prefs.isPersian) "سرور فعال" else "Active server", color = textSub, fontSize = 11.sp)
-                                        Text(prefs.serverName, color = textMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                        Text(if (prefs.isPersian) "شناسه: ${prefs.serverId}" else "Server ID: ${prefs.serverId}", color = textSub, fontSize = 11.sp)
-                                    }
+                                    Spacer(Modifier.height(22.dp))
+                                    Text(if (prefs.isPersian) "سرور فعال" else "Active server", color = textSub, fontSize = 11.sp)
+                                    Text(prefs.serverName, color = textMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    Text(if (prefs.isPersian) "شناسه: ${prefs.serverId}" else "Server ID: ${prefs.serverId}", color = textSub, fontSize = 11.sp)
                                 }
                             }
                         }
