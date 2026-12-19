@@ -8,12 +8,16 @@ import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -84,6 +89,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 private const val MERI_PREFS_NAME = "merivpn_prefs"
+private const val CONNECT_SECONDS = 15
 
 private enum class MeriConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -131,10 +137,13 @@ fun MeriVpnApp() {
     var inSettings by rememberSaveable { mutableStateOf(false) }
 
     var connState by remember { mutableStateOf(MeriConnState.DISCONNECTED) }
+    var remainingSec by rememberSaveable { mutableIntStateOf(CONNECT_SECONDS) }
     var elapsedSec by rememberSaveable { mutableIntStateOf(0) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
 
     val isConnected = connState == MeriConnState.CONNECTED
+    val isConnecting = connState == MeriConnState.CONNECTING
+    val powerInteraction = remember { MutableInteractionSource() }
 
     LaunchedEffect(Unit) {
         delay(1200L)
@@ -143,14 +152,21 @@ fun MeriVpnApp() {
 
     LaunchedEffect(connState) {
         if (connState == MeriConnState.CONNECTING) {
-            delay(19_000L)
+            remainingSec = CONNECT_SECONDS
+            while (remainingSec > 0 && connState == MeriConnState.CONNECTING) {
+                delay(1000L)
+                remainingSec -= 1
+            }
             if (connState == MeriConnState.CONNECTING) {
                 connState = MeriConnState.CONNECTED
             }
-        }
-        while (connState == MeriConnState.CONNECTED) {
-            delay(1000L)
-            elapsedSec += 1
+        } else if (connState == MeriConnState.CONNECTED) {
+            while (connState == MeriConnState.CONNECTED) {
+                delay(1000L)
+                elapsedSec += 1
+            }
+        } else {
+            remainingSec = CONNECT_SECONDS
         }
     }
 
@@ -185,6 +201,22 @@ fun MeriVpnApp() {
     val warmAccent = Color(0xFFE09F5A)
     val ringAccent = if (isConnected) Color(0xFF10B981) else Color(0xFFE59A4C)
 
+    val powerOffsetY by animateDpAsState(
+        targetValue = if (isConnected) (-76).dp else (-16).dp,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "power_offset_y"
+    )
+    val statusBottomPadding by animateDpAsState(
+        targetValue = if (isConnected) 48.dp else 28.dp,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "status_bottom_padding"
+    )
+    val promoOffsetY by animateDpAsState(
+        targetValue = if (isConnected) (-12).dp else 0.dp,
+        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        label = "promo_offset_y"
+    )
+
     val videoUri = remember(context.packageName) {
         Uri.parse("android.resource://${context.packageName}/${R.raw.meri_globe_spin}")
     }
@@ -200,6 +232,7 @@ fun MeriVpnApp() {
                     factory = { ctx ->
                         VideoView(ctx).apply {
                             setVideoURI(videoUri)
+                            setOnTouchListener { _, _ -> true }
                             setOnPreparedListener { mp ->
                                 mp.isLooping = false
                                 seekTo(1)
@@ -462,33 +495,63 @@ fun MeriVpnApp() {
                                 .weight(1f),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(150.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            when (connState) {
-                                                MeriConnState.DISCONNECTED -> connState = MeriConnState.CONNECTING
-                                                MeriConnState.CONNECTING -> connState = MeriConnState.DISCONNECTED
-                                                MeriConnState.CONNECTED -> {
-                                                    connState = MeriConnState.DISCONNECTED
-                                                    elapsedSec = 0
-                                                }
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = powerOffsetY)
+                                    .size(164.dp)
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = powerInteraction,
+                                        indication = null
+                                    ) {
+                                        when (connState) {
+                                            MeriConnState.DISCONNECTED -> {
+                                                elapsedSec = 0
+                                                remainingSec = CONNECT_SECONDS
+                                                connState = MeriConnState.CONNECTING
+                                            }
+                                            MeriConnState.CONNECTING,
+                                            MeriConnState.CONNECTED -> {
+                                                elapsedSec = 0
+                                                remainingSec = CONNECT_SECONDS
+                                                connState = MeriConnState.DISCONNECTED
                                             }
                                         }
-                                )
-                                Spacer(Modifier.height(106.dp))
+                                    }
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = statusBottomPadding),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 Text(
                                     when (connState) {
                                         MeriConnState.DISCONNECTED -> if (prefs.isPersian) "آماده اتصال" else "Ready to connect"
                                         MeriConnState.CONNECTING -> if (prefs.isPersian) "در حال تحلیل و چرخش..." else "Analyzing & rotating..."
                                         MeriConnState.CONNECTED -> if (prefs.isPersian) "متصل شد" else "Connected"
                                     },
-                                    color = if (isConnected) Color(0xFF10B981) else textMain,
+                                    color = if (isConnected) Color.White else textMain,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 22.sp
                                 )
+                                if (isConnecting) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Surface(
+                                        color = glassBg,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            if (prefs.isPersian) "اتصال تا ${remainingSec}s دیگر..." else "Connecting in ${remainingSec}s...",
+                                            color = Color(0xFFFBBF24),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     when (connState) {
                                         MeriConnState.DISCONNECTED -> if (prefs.isPersian) "برای شروع، دکمه اتصال را لمس کنید" else "Tap the connect button to get started"
@@ -506,17 +569,23 @@ fun MeriVpnApp() {
                                 Surface(
                                     color = glassBg,
                                     shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.48f)),
-                                    modifier = Modifier.fillMaxWidth()
+                                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .offset(y = promoOffsetY)
                                 ) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color(0xFFF59E0B))
                                                 Spacer(Modifier.width(8.dp))
-                                                Text(if (prefs.isPersian) "سرور اختصاصی" else "Dedicated server", color = textMain, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    if (prefs.isPersian) "یک ساعت رایگان وصل شو" else "Dedicated server",
+                                                    color = textMain,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             }
-                                            Text(if (prefs.isPersian) "فعال" else "Available", color = Color(0xFFF59E0B), fontSize = 12.sp)
+                                            Text(if (prefs.isPersian) "رایگان" else "Available", color = Color(0xFFF59E0B), fontSize = 12.sp)
                                         }
                                         Button(
                                             onClick = { toastMsg = if (prefs.isPersian) "در حال اتصال..." else "Connecting..." },
