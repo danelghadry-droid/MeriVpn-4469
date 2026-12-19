@@ -82,7 +82,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 private const val MERI_PREFS_NAME = "merivpn_prefs"
-private const val CONNECT_SECONDS = 15
+private const val CONNECT_SECONDS = 28 // بازه ۲۷ تا ۳۰ ثانیه برای تحلیل و چرخش سرورها
 
 private enum class MeriConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -221,11 +221,6 @@ fun MeriVpnApp() {
                                 mp.isLooping = false
                                 seekTo(1)
                                 pause()
-                            }
-                            setOnCompletionListener {
-                                if (connState == MeriConnState.CONNECTING) {
-                                    connState = MeriConnState.CONNECTED
-                                }
                             }
                         }
                     },
@@ -422,7 +417,6 @@ fun MeriVpnApp() {
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Header
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -474,7 +468,6 @@ fun MeriVpnApp() {
                             }
                         }
 
-                        // دکمه پاور مستقل در سمت چپ پایین + تایمر کلفت و خوانا بالای آن
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -588,7 +581,6 @@ fun MeriVpnApp() {
                             }
                         }
 
-                        // کارت‌های پایین (بدون کادر زرد اضافه)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Surface(
                                 color = glassBg,
