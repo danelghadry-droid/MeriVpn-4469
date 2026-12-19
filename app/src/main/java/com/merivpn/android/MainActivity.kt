@@ -7,6 +7,13 @@ import android.os.Bundle
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -39,13 +46,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Policy
-import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -79,10 +85,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.math.sin
 
 private const val MERI_PREFS_NAME = "merivpn_prefs"
-private const val CONNECT_SECONDS = 28 // بازه ۲۷ تا ۳۰ ثانیه برای تحلیل و چرخش سرورها
+private const val CONNECT_LOCK_MS = 20_000L
 
 private enum class MeriConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -130,9 +137,10 @@ fun MeriVpnApp() {
     var inSettings by rememberSaveable { mutableStateOf(false) }
 
     var connState by remember { mutableStateOf(MeriConnState.DISCONNECTED) }
-    var remainingSec by rememberSaveable { mutableIntStateOf(CONNECT_SECONDS) }
+    var remainingSec by rememberSaveable { mutableIntStateOf((CONNECT_LOCK_MS / 1000L).toInt()) }
     var elapsedSec by rememberSaveable { mutableIntStateOf(0) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
 
     val isConnected = connState == MeriConnState.CONNECTED
     val isConnecting = connState == MeriConnState.CONNECTING
@@ -142,26 +150,41 @@ fun MeriVpnApp() {
         showSplash = false
     }
 
-    LaunchedEffect(connState) {
+    LaunchedEffect(connState, videoViewRef) {
         when (connState) {
             MeriConnState.CONNECTING -> {
-                remainingSec = CONNECT_SECONDS
-                while (remainingSec > 0 && connState == MeriConnState.CONNECTING) {
-                    delay(1000L)
-                    remainingSec -= 1
-                }
-                if (connState == MeriConnState.CONNECTING) {
-                    connState = MeriConnState.CONNECTED
+                val startTime = System.currentTimeMillis()
+                remainingSec = (CONNECT_LOCK_MS / 1000L).toInt()
+
+                while (connState == MeriConnState.CONNECTING) {
+                    val view = videoViewRef
+                    val currentPos = if (view != null && view.currentPosition > 0) {
+                        view.currentPosition.toLong()
+                    } else {
+                        System.currentTimeMillis() - startTime
+                    }
+
+                    val leftMs = (CONNECT_LOCK_MS - currentPos).coerceAtLeast(0L)
+                    remainingSec = ceil(leftMs / 1000.0).toInt()
+
+                    if (currentPos >= CONNECT_LOCK_MS) {
+                        view?.pause()
+                        elapsedSec = 0
+                        connState = MeriConnState.CONNECTED
+                        break
+                    }
+                    delay(200L)
                 }
             }
             MeriConnState.CONNECTED -> {
+                videoViewRef?.pause()
                 while (connState == MeriConnState.CONNECTED) {
                     delay(1000L)
                     elapsedSec += 1
                 }
             }
             MeriConnState.DISCONNECTED -> {
-                remainingSec = CONNECT_SECONDS
+                remainingSec = (CONNECT_LOCK_MS / 1000L).toInt()
             }
         }
     }
@@ -201,6 +224,26 @@ fun MeriVpnApp() {
         MeriConnState.CONNECTED -> Color(0xFF10B981)
     }
 
+    val pulseTransition = rememberInfiniteTransition(label = "shield_pulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = if (isConnecting) 0.95f else 1.0f,
+        targetValue = if (isConnecting) 1.12f else 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isConnecting) 750 else 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+    val sweepAngle by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isConnecting) 1100 else 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sweep_angle"
+    )
+
     val videoUri = remember(context.packageName) {
         Uri.parse("android.resource://${context.packageName}/${R.raw.meri_globe_spin}")
     }
@@ -215,6 +258,7 @@ fun MeriVpnApp() {
                 AndroidView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
+                            videoViewRef = this
                             setVideoURI(videoUri)
                             setOnTouchListener { _, _ -> true }
                             setOnPreparedListener { mp ->
@@ -222,9 +266,17 @@ fun MeriVpnApp() {
                                 seekTo(1)
                                 pause()
                             }
+                            setOnCompletionListener {
+                                pause()
+                                if (connState == MeriConnState.CONNECTING) {
+                                    elapsedSec = 0
+                                    connState = MeriConnState.CONNECTED
+                                }
+                            }
                         }
                     },
                     update = { view ->
+                        videoViewRef = view
                         when (connState) {
                             MeriConnState.DISCONNECTED -> {
                                 view.pause()
@@ -417,54 +469,96 @@ fun MeriVpnApp() {
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(glassBg)
-                                        .border(1.dp, glassBorder, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_meri_shield),
-                                        contentDescription = "MeriVpn Shield",
-                                        modifier = Modifier.size(40.dp).clip(CircleShape),
-                                        contentScale = ContentScale.Crop
-                                    )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(glassBg)
+                                            .border(1.dp, glassBorder, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_meri_shield),
+                                            contentDescription = "MeriVpn Shield",
+                                            modifier = Modifier.size(40.dp).clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text("MeriVpn", color = textMain, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                                        Text(
+                                            if (prefs.isPersian) "اتصال امن و پایدار" else "Secure and stable connection",
+                                            color = textSub,
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text("MeriVpn", color = textMain, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                                    Text(
-                                        if (prefs.isPersian) "اتصال امن و پایدار" else "Secure and stable connection",
-                                        color = textSub,
-                                        fontSize = 11.sp
-                                    )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(color = glassBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, glassBorder)) {
+                                        IconButton(onClick = {
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, "MeriVpn")
+                                            }
+                                            context.startActivity(Intent.createChooser(send, null))
+                                        }) {
+                                            Icon(Icons.Default.Share, contentDescription = null, tint = textMain)
+                                        }
+                                    }
+                                    Surface(color = glassBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, glassBorder)) {
+                                        IconButton(onClick = { inSettings = true }) {
+                                            Icon(Icons.Default.Settings, contentDescription = null, tint = textMain)
+                                        }
+                                    }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(color = glassBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, glassBorder)) {
-                                    IconButton(onClick = {
-                                        val send = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, "MeriVpn")
-                                        }
-                                        context.startActivity(Intent.createChooser(send, null))
-                                    }) {
-                                        Icon(Icons.Default.Share, contentDescription = null, tint = textMain)
-                                    }
-                                }
-                                Surface(color = glassBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, glassBorder)) {
-                                    IconButton(onClick = { inSettings = true }) {
-                                        Icon(Icons.Default.Settings, contentDescription = null, tint = textMain)
-                                    }
-                                }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Text(
+                                text = when (connState) {
+                                    MeriConnState.DISCONNECTED -> if (prefs.isPersian) "آماده اتصال" else "Ready to connect"
+                                    MeriConnState.CONNECTING -> if (prefs.isPersian) "در حال تحلیل و چرخش..." else "Analyzing & rotating..."
+                                    MeriConnState.CONNECTED -> if (prefs.isPersian) "متصل شد" else "Connected"
+                                },
+                                color = if (isConnected) Color.White else textMain,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                                letterSpacing = 0.6.sp
+                            )
+
+                            Spacer(Modifier.height(4.dp))
+
+                            val topTimerText = if (isConnecting) {
+                                "00:00:${remainingSec.toString().padStart(2, '0')}"
+                            } else {
+                                "00:00:00"
+                            }
+                            Surface(
+                                color = glassBg,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, ringAccent.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = topTimerText,
+                                    color = if (isConnected) Color(0xFF34D399) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 0.8.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                                )
                             }
                         }
 
@@ -473,111 +567,59 @@ fun MeriVpnApp() {
                                 .fillMaxWidth()
                                 .weight(1f)
                         ) {
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(start = 6.dp, bottom = 14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                val hh = (elapsedSec / 3600).toString().padStart(2, '0')
-                                val mm = ((elapsedSec % 3600) / 60).toString().padStart(2, '0')
-                                val ss = (elapsedSec % 60).toString().padStart(2, '0')
-                                val timerText = when {
-                                    isConnecting -> "00:00:${remainingSec.toString().padStart(2, '0')}"
-                                    isConnected -> "$hh:$mm:$ss"
-                                    else -> "00:00:00"
-                                }
-
-                                Surface(
-                                    color = glassBg,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, ringAccent.copy(alpha = 0.55f))
-                                ) {
-                                    Text(
-                                        text = timerText,
-                                        color = if (isConnected) Color(0xFF34D399) else Color.White,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontFamily = FontFamily.Monospace,
-                                        letterSpacing = 1.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                    )
-                                }
-
-                                Spacer(Modifier.height(10.dp))
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(84.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            when (connState) {
-                                                MeriConnState.DISCONNECTED -> {
-                                                    elapsedSec = 0
-                                                    remainingSec = CONNECT_SECONDS
-                                                    connState = MeriConnState.CONNECTING
-                                                }
-                                                MeriConnState.CONNECTING,
-                                                MeriConnState.CONNECTED -> {
-                                                    elapsedSec = 0
-                                                    remainingSec = CONNECT_SECONDS
-                                                    connState = MeriConnState.DISCONNECTED
-                                                }
+                                    .padding(start = 6.dp, bottom = 12.dp)
+                                    .size(92.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        when (connState) {
+                                            MeriConnState.DISCONNECTED -> {
+                                                elapsedSec = 0
+                                                remainingSec = (CONNECT_LOCK_MS / 1000L).toInt()
+                                                connState = MeriConnState.CONNECTING
                                             }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Surface(
-                                        color = Color(0xFF1A110A).copy(alpha = 0.85f),
-                                        shape = CircleShape,
-                                        border = BorderStroke(2.dp, ringAccent),
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            if (isConnecting) {
-                                                CircularProgressIndicator(
-                                                    color = ringAccent,
-                                                    strokeWidth = 3.dp,
-                                                    modifier = Modifier.size(36.dp)
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Default.PowerSettingsNew,
-                                                    contentDescription = null,
-                                                    tint = ringAccent,
-                                                    modifier = Modifier.size(36.dp)
-                                                )
+                                            MeriConnState.CONNECTING,
+                                            MeriConnState.CONNECTED -> {
+                                                videoViewRef?.pause()
+                                                videoViewRef?.seekTo(1)
+                                                elapsedSec = 0
+                                                remainingSec = (CONNECT_LOCK_MS / 1000L).toInt()
+                                                connState = MeriConnState.DISCONNECTED
                                             }
                                         }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(Modifier.fillMaxSize().scale(pulseScale)) {
+                                    drawCircle(
+                                        color = ringAccent.copy(alpha = if (isConnecting) 0.25f else 0.14f),
+                                        radius = size.minDimension / 2f
+                                    )
+                                    drawArc(
+                                        color = ringAccent,
+                                        startAngle = sweepAngle,
+                                        sweepAngle = if (isConnecting) 130f else 75f,
+                                        useCenter = false,
+                                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xFF1A110A).copy(alpha = 0.90f),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.5.dp, ringAccent.copy(alpha = 0.85f)),
+                                    modifier = Modifier.size(68.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_meri_shield),
+                                            contentDescription = "Power",
+                                            modifier = Modifier.size(46.dp).clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
                                     }
                                 }
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    when (connState) {
-                                        MeriConnState.DISCONNECTED -> if (prefs.isPersian) "آماده اتصال" else "Ready to connect"
-                                        MeriConnState.CONNECTING -> if (prefs.isPersian) "در حال تحلیل و چرخش..." else "Analyzing & rotating..."
-                                        MeriConnState.CONNECTED -> if (prefs.isPersian) "متصل شد" else "Connected"
-                                    },
-                                    color = if (isConnected) Color.White else textMain,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 22.sp
-                                )
-                                Text(
-                                    when (connState) {
-                                        MeriConnState.DISCONNECTED -> if (prefs.isPersian) "برای شروع، دکمه اتصال را لمس کنید" else "Tap the connect button to get started"
-                                        MeriConnState.CONNECTING -> if (prefs.isPersian) "لطفاً تا پایان چرخش صبر کنید" else "Please wait until spin finishes"
-                                        MeriConnState.CONNECTED -> if (prefs.isPersian) "ارتباط شما از طریق سرور امن برقرار است" else "Your connection is secured"
-                                    },
-                                    color = textSub,
-                                    fontSize = 13.sp
-                                )
                             }
                         }
 
