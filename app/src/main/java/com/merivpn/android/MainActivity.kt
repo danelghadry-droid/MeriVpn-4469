@@ -178,9 +178,8 @@ fun MeriVpnApp() {
     val bgTop = if (prefs.isDark) Color(0xFF070913) else Color(0xFFF4F7FB)
     val bgBottom = if (prefs.isDark) Color(0xFF05070F) else Color(0xFFEAF0F7)
 
-    // استایل شیشه‌ای (Glassmorphism) برای دکمه‌ها و کارت‌ها
-    val glassBg = if (prefs.isDark) Color(0xFF0E1324).copy(alpha = 0.50f) else Color.White.copy(alpha = 0.72f)
-    val glassBorder = if (prefs.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.12f)
+    val glassBg = if (prefs.isDark) Color(0xFF0E1324).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.72f)
+    val glassBorder = if (prefs.isDark) Color.White.copy(alpha = 0.16f) else Color(0xFF0F172A).copy(alpha = 0.12f)
     val settingsCardBg = if (prefs.isDark) Color(0xFF121826).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
 
     val textMain = if (prefs.isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
@@ -200,7 +199,6 @@ fun MeriVpnApp() {
                 .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
         ) {
             if (!showSplash && !inSettings) {
-                // پس‌زمینه ثابت تمام‌صفحه تا کارت‌ها و دکمه‌های شیشه‌ای رویش بنشینند
                 Image(
                     painter = painterResource(id = R.drawable.bg_meri_map),
                     contentDescription = null,
@@ -561,7 +559,6 @@ fun MeriVpnApp() {
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Header با دکمه‌های شیشه‌ای
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -623,7 +620,6 @@ fun MeriVpnApp() {
                             }
                         }
 
-                        // Center power button + status
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -654,7 +650,7 @@ fun MeriVpnApp() {
                                         drawCircle(ringAccent.copy(alpha = 0.50f), radius = maxR * 0.60f, center = center, style = Stroke(2.dp.toPx()))
                                     }
                                     Surface(
-                                        color = Color(0xFF0B1020).copy(alpha = 0.74f),
+                                        color = Color(0xFF0B1020).copy(alpha = 0.68f),
                                         shape = CircleShape,
                                         border = BorderStroke(1.5.dp, ringAccent.copy(alpha = 0.85f)),
                                         modifier = Modifier.size(114.dp)
@@ -692,7 +688,6 @@ fun MeriVpnApp() {
                             }
                         }
 
-                        // Bottom glass cards
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             AnimatedVisibility(visible = isConnected) {
                                 Surface(
@@ -712,7 +707,7 @@ fun MeriVpnApp() {
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(if (prefs.isPersian) "سرور اختصاصی" else "Dedicated server", color = textMain, fontWeight = FontWeight.Bold)
                                             }
-                                            Surface(color = Color(0xFF2A2111).copy(alpha = 0.78f), shape = RoundedCornerShape(10.dp)) {
+                                            Surface(color = Color(0xFF2A2111).copy(alpha = 0.72f), shape = RoundedCornerShape(10.dp)) {
                                                 Text(
                                                     if (prefs.isPersian) "قابل فعال‌سازی" else "Available",
                                                     color = Color(0xFFF59E0B),
@@ -726,7 +721,7 @@ fun MeriVpnApp() {
                                                 toastMsg = if (prefs.isPersian) "در حال اتصال به سرور..." else "Connecting to server..."
                                             },
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color(0xFF0B1020).copy(alpha = 0.65f),
+                                                containerColor = Color(0xFF0B1020).copy(alpha = 0.58f),
                                                 contentColor = textMain
                                             ),
                                             border = BorderStroke(1.dp, glassBorder),
@@ -745,7 +740,7 @@ fun MeriVpnApp() {
                                 Surface(
                                     color = glassBg,
                                     shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.40f) else glassBorder),
+                                    border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.45f) else glassBorder),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Column(Modifier.padding(14.dp)) {
@@ -781,7 +776,7 @@ fun MeriVpnApp() {
                                 Surface(
                                     color = glassBg,
                                     shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.40f) else glassBorder),
+                                    border = BorderStroke(1.dp, if (isConnected) Color(0xFF10B981).copy(alpha = 0.45f) else glassBorder),
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable {
