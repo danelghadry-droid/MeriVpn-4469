@@ -11,6 +11,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -73,13 +74,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -142,6 +143,10 @@ fun MeriVpnApp() {
     var elapsedSec by rememberSaveable { mutableIntStateOf(0) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
 
+    val isConnected = connState == MeriConnState.CONNECTED
+    val isConnecting = connState == MeriConnState.CONNECTING
+    val isActiveSession = isConnected || isConnecting
+
     LaunchedEffect(Unit) {
         delay(1400L)
         showSplash = false
@@ -194,8 +199,8 @@ fun MeriVpnApp() {
     }
 
     val anim = rememberInfiniteTransition(label = "meri_radar")
-    val pulse by anim.animateFloat(
-        initialValue = 0.88f,
+    val pulseRaw by anim.animateFloat(
+        initialValue = 0.90f,
         targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
             tween(1500, easing = FastOutSlowInEasing),
@@ -203,12 +208,49 @@ fun MeriVpnApp() {
         ),
         label = "pulse"
     )
-    val wavePhase by anim.animateFloat(
+    val pulse = if (isActiveSession) pulseRaw else 0.96f
+
+    val driftRaw by anim.animateFloat(
+        initialValue = -16f,
+        targetValue = 16f,
+        animationSpec = infiniteRepeatable(
+            tween(8500, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
+        label = "drift_x"
+    )
+    val targetDriftX = if (isConnected) driftRaw else 0f
+    val driftX by animateFloatAsState(
+        targetValue = targetDriftX,
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        label = "smooth_drift"
+    )
+
+    val targetScale = if (isConnected) 1.12f else 1.0f
+    val globeScale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = tween(650, easing = FastOutSlowInEasing),
+        label = "globe_scale"
+    )
+
+    val orbitRaw by anim.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            tween(if (isConnecting) 2200 else 8500, easing = LinearEasing),
+            RepeatMode.Restart
+        ),
+        label = "orbit_angle"
+    )
+    val orbitAngle = if (isActiveSession) orbitRaw else 0f
+
+    val wavePhaseRaw by anim.animateFloat(
         initialValue = 0f,
         targetValue = 6.283185f,
         animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
         label = "wave"
     )
+    val wavePhase = if (isConnected) wavePhaseRaw else 0f
 
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
         Box(
@@ -626,7 +668,12 @@ fun MeriVpnApp() {
                             contentDescription = null,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .alpha(if (prefs.isDark) 0.78f else 0.72f),
+                                .graphicsLayer {
+                                    scaleX = globeScale
+                                    scaleY = globeScale
+                                    translationX = driftX
+                                    alpha = if (prefs.isDark) 0.78f else 0.72f
+                                },
                             contentScale = ContentScale.Crop
                         )
 
@@ -652,6 +699,15 @@ fun MeriVpnApp() {
                                     drawCircle(ringAccent.copy(alpha = 0.16f), radius = maxR * pulse, center = center)
                                     drawCircle(ringAccent.copy(alpha = 0.30f), radius = maxR * 0.78f, center = center, style = Stroke(2.dp.toPx()))
                                     drawCircle(ringAccent.copy(alpha = 0.48f), radius = maxR * 0.60f, center = center, style = Stroke(2.dp.toPx()))
+                                    if (isActiveSession) {
+                                        drawArc(
+                                            color = ringAccent.copy(alpha = 0.88f),
+                                            startAngle = orbitAngle,
+                                            sweepAngle = 84f,
+                                            useCenter = false,
+                                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                        )
+                                    }
                                 }
                                 Surface(
                                     color = cardBg.copy(alpha = 0.94f),
@@ -660,7 +716,7 @@ fun MeriVpnApp() {
                                     modifier = Modifier.size(114.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        if (connState == MeriConnState.CONNECTING) {
+                                        if (isConnecting) {
                                             CircularProgressIndicator(color = ringAccent, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
                                         } else {
                                             Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = ringAccent, modifier = Modifier.size(42.dp))
@@ -676,7 +732,7 @@ fun MeriVpnApp() {
                                     MeriConnState.CONNECTING -> if (prefs.isPersian) "در حال اتصال..." else "Connecting..."
                                     MeriConnState.CONNECTED -> if (prefs.isPersian) "متصل شد" else "Connected"
                                 },
-                                color = if (connState == MeriConnState.CONNECTED) Color(0xFF10B981) else textMain,
+                                color = if (isConnected) Color(0xFF10B981) else textMain,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 20.sp
                             )
@@ -693,7 +749,7 @@ fun MeriVpnApp() {
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AnimatedVisibility(visible = connState == MeriConnState.CONNECTED) {
+                        AnimatedVisibility(visible = isConnected) {
                             Surface(
                                 color = cardBg,
                                 shape = RoundedCornerShape(18.dp),
@@ -755,14 +811,14 @@ fun MeriVpnApp() {
                                     val ss = (elapsedSec % 60).toString().padStart(2, '0')
                                     Text(
                                         "$hh:$mm:$ss",
-                                        color = if (connState == MeriConnState.CONNECTED) Color(0xFF10B981) else textMain,
+                                        color = if (isConnected) Color(0xFF10B981) else textMain,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 20.sp
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Canvas(Modifier.fillMaxWidth().height(34.dp)) {
                                         val path = Path()
-                                        val amp = if (connState == MeriConnState.CONNECTED) 10f else 4f
+                                        val amp = if (isConnected) 10f else 3f
                                         for (i in 0..24) {
                                             val x = (i / 24f) * size.width
                                             val y = size.height / 2f + sin(i * 0.55f + wavePhase) * amp
