@@ -40,18 +40,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -93,19 +90,37 @@ private const val CONNECT_LOCK_MS = 23_000L
 
 private enum class MeriConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
+private enum class AppLang(val code: String, val rtl: Boolean) {
+    EN("en", false),
+    FA("fa", true),
+    CKB("ckb", true);
+
+    companion object {
+        fun fromCode(code: String?): AppLang =
+            entries.firstOrNull { it.code == code } ?: EN
+    }
+}
+
 private data class MeriPrefsState(
-    val isPersian: Boolean = false,
-    val isDark: Boolean = true,
+    val lang: AppLang = AppLang.EN,
     val serverName: String = "Netherlands",
     val serverId: String = "3081",
     val flagEmoji: String = "🇳🇱"
 )
 
+private fun tr(lang: AppLang, en: String, fa: String, ckb: String): String =
+    when (lang) {
+        AppLang.EN -> en
+        AppLang.FA -> fa
+        AppLang.CKB -> ckb
+    }
+
 private fun loadMeriPrefs(context: Context): MeriPrefsState {
     val p = context.getSharedPreferences(MERI_PREFS_NAME, Context.MODE_PRIVATE)
+    val savedLang = p.getString("lang_code", null)
+        ?: if (p.getBoolean("is_persian", false)) "fa" else "en"
     return MeriPrefsState(
-        isPersian = p.getBoolean("is_persian", false),
-        isDark = p.getBoolean("is_dark", true),
+        lang = AppLang.fromCode(savedLang),
         serverName = p.getString("server_name", "Netherlands") ?: "Netherlands",
         serverId = p.getString("server_id", "3081") ?: "3081",
         flagEmoji = p.getString("flag", "🇳🇱") ?: "🇳🇱"
@@ -114,8 +129,8 @@ private fun loadMeriPrefs(context: Context): MeriPrefsState {
 
 private fun saveMeriPrefs(context: Context, s: MeriPrefsState) {
     context.getSharedPreferences(MERI_PREFS_NAME, Context.MODE_PRIVATE).edit()
-        .putBoolean("is_persian", s.isPersian)
-        .putBoolean("is_dark", s.isDark)
+        .putString("lang_code", s.lang.code)
+        .putBoolean("is_persian", s.lang == AppLang.FA)
         .putString("server_name", s.serverName)
         .putString("server_id", s.serverId)
         .putString("flag", s.flagEmoji)
@@ -200,23 +215,24 @@ fun MeriVpnApp() {
         val next = block(prefs)
         saveMeriPrefs(context, next)
         prefs = next
-        toastMsg = if (next.isPersian) {
-            "تنظیمات به‌صورت خودکار ذخیره شد."
-        } else {
-            "Your preferences are saved automatically."
-        }
+        toastMsg = tr(
+            next.lang,
+            en = "Your preferences are saved automatically.",
+            fa = "تنظیمات به‌صورت خودکار ذخیره شد.",
+            ckb = "ڕێکخستنەکان بە شێوەی خۆکار پاشەکەوت کران."
+        )
     }
 
-    val direction = if (prefs.isPersian) LayoutDirection.Rtl else LayoutDirection.Ltr
-    val bgTop = if (prefs.isDark) Color(0xFF140D08) else Color(0xFFF7F4F0)
-    val bgBottom = if (prefs.isDark) Color(0xFF0B0705) else Color(0xFFEDE7DF)
+    val direction = if (prefs.lang.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val bgTop = Color(0xFF140D08)
+    val bgBottom = Color(0xFF0B0705)
 
-    val glassBg = if (prefs.isDark) Color(0xFF21160E).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.80f)
-    val glassBorder = if (prefs.isDark) Color(0xFFE09F5A).copy(alpha = 0.28f) else Color(0xFF0F172A).copy(alpha = 0.14f)
-    val settingsCardBg = if (prefs.isDark) Color(0xFF1A120C).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f)
+    val glassBg = Color(0xFF21160E).copy(alpha = 0.62f)
+    val glassBorder = Color(0xFFE09F5A).copy(alpha = 0.28f)
+    val settingsCardBg = Color(0xFF1A120C).copy(alpha = 0.96f)
 
-    val textMain = if (prefs.isDark) Color(0xFFFDF8F2) else Color(0xFF1A1410)
-    val textSub = if (prefs.isDark) Color(0xFFD8C3AE).copy(alpha = 0.88f) else Color(0xFF6B5E53)
+    val textMain = Color(0xFFFDF8F2)
+    val textSub = Color(0xFFD8C3AE).copy(alpha = 0.88f)
     val warmAccent = Color(0xFFE09F5A)
     val ringAccent = when (connState) {
         MeriConnState.DISCONNECTED -> Color(0xFFE59A4C)
@@ -352,7 +368,7 @@ fun MeriVpnApp() {
                                     }
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        if (prefs.isPersian) "تنظیمات" else "Settings",
+                                        tr(prefs.lang, "Settings", "تنظیمات", "ڕێکخستنەکان"),
                                         color = textMain,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 20.sp
@@ -371,48 +387,40 @@ fun MeriVpnApp() {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Language, contentDescription = null, tint = warmAccent, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(if (prefs.isPersian) "زبان" else "Language", color = textMain, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            tr(prefs.lang, "Language", "زبان", "زمان"),
+                                            color = textMain,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Surface(
-                                            color = if (prefs.isPersian) warmAccent else bgTop,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.weight(1f).clickable { updatePrefs { it.copy(isPersian = true) } }
-                                        ) {
-                                            Text("فارسی", color = if (prefs.isPersian) Color(0xFF1A1006) else textMain, fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp))
-                                        }
-                                        Surface(
-                                            color = if (!prefs.isPersian) warmAccent else bgTop,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.weight(1f).clickable { updatePrefs { it.copy(isPersian = false) } }
-                                        ) {
-                                            Text("English", color = if (!prefs.isPersian) Color(0xFF1A1006) else textMain, fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp))
-                                        }
-                                    }
-                                    HorizontalDivider(color = glassBorder)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Surface(
-                                            color = if (prefs.isDark) warmAccent else bgTop,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.weight(1f).clickable { updatePrefs { it.copy(isDark = true) } }
-                                        ) {
-                                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.DarkMode, contentDescription = null, tint = if (prefs.isDark) Color(0xFF1A1006) else textMain, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(if (prefs.isPersian) "شب" else "Dark", color = if (prefs.isDark) Color(0xFF1A1006) else textMain, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                        Surface(
-                                            color = if (!prefs.isDark) warmAccent else bgTop,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.weight(1f).clickable { updatePrefs { it.copy(isDark = false) } }
-                                        ) {
-                                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.LightMode, contentDescription = null, tint = if (!prefs.isDark) Color(0xFF1A1006) else textMain, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(if (prefs.isPersian) "روز" else "Light", color = if (!prefs.isDark) Color(0xFF1A1006) else textMain, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        LangOptionChip(
+                                            label = "English",
+                                            selected = prefs.lang == AppLang.EN,
+                                            warmAccent = warmAccent,
+                                            bgTop = bgTop,
+                                            textMain = textMain,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { updatePrefs { it.copy(lang = AppLang.EN) } }
+                                        )
+                                        LangOptionChip(
+                                            label = "فارسی",
+                                            selected = prefs.lang == AppLang.FA,
+                                            warmAccent = warmAccent,
+                                            bgTop = bgTop,
+                                            textMain = textMain,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { updatePrefs { it.copy(lang = AppLang.FA) } }
+                                        )
+                                        LangOptionChip(
+                                            label = "کوردی سۆرانی",
+                                            selected = prefs.lang == AppLang.CKB,
+                                            warmAccent = warmAccent,
+                                            bgTop = bgTop,
+                                            textMain = textMain,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { updatePrefs { it.copy(lang = AppLang.CKB) } }
+                                        )
                                     }
                                 }
                             }
@@ -428,7 +436,11 @@ fun MeriVpnApp() {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.SupportAgent, contentDescription = null, tint = warmAccent, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(if (prefs.isPersian) "ارتباط و قوانین" else "Support & Legal", color = textMain, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            tr(prefs.lang, "Support & Legal", "ارتباط و قوانین", "پشتگیری و یاسا"),
+                                            color = textMain,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth().clickable {
@@ -455,7 +467,11 @@ fun MeriVpnApp() {
                                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Policy, contentDescription = null, tint = Color(0xFF34D399))
                                         Spacer(Modifier.width(10.dp))
-                                        Text(if (prefs.isPersian) "حریم خصوصی" else "Privacy Policy", color = textMain, modifier = Modifier.weight(1f))
+                                        Text(
+                                            tr(prefs.lang, "Privacy Policy", "حریم خصوصی", "سیاسەتی تایبەتمەندی"),
+                                            color = textMain,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         Icon(Icons.Default.Info, contentDescription = null, tint = textSub, modifier = Modifier.size(18.dp))
                                     }
                                 }
@@ -498,7 +514,12 @@ fun MeriVpnApp() {
                                     Column {
                                         Text("MeriVpn", color = textMain, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                                         Text(
-                                            if (prefs.isPersian) "اتصال امن و پایدار" else "Secure and stable connection",
+                                            tr(
+                                                prefs.lang,
+                                                "Secure and stable connection",
+                                                "اتصال امن و پایدار",
+                                                "پەیوەندیی پارێزراو و جێگیر"
+                                            ),
                                             color = textSub,
                                             fontSize = 11.sp
                                         )
@@ -528,9 +549,9 @@ fun MeriVpnApp() {
 
                             Text(
                                 text = when (connState) {
-                                    MeriConnState.DISCONNECTED -> if (prefs.isPersian) "آماده اتصال" else "Ready to connect"
-                                    MeriConnState.CONNECTING -> if (prefs.isPersian) "در حال تحلیل و چرخش..." else "Analyzing & rotating..."
-                                    MeriConnState.CONNECTED -> if (prefs.isPersian) "متصل شد" else "Connected"
+                                    MeriConnState.DISCONNECTED -> tr(prefs.lang, "Ready to connect", "آماده اتصال", "ئامادەی پەیوەستبوون")
+                                    MeriConnState.CONNECTING -> tr(prefs.lang, "Analyzing & rotating...", "در حال تحلیل و چرخش...", "لە کاتی شیکردنەوە و سووڕان...")
+                                    MeriConnState.CONNECTED -> tr(prefs.lang, "Connected", "متصل شد", "پەیوەست بوو")
                                 },
                                 color = if (isConnected) Color.White else textMain,
                                 fontWeight = FontWeight.Medium,
@@ -634,7 +655,11 @@ fun MeriVpnApp() {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Schedule, contentDescription = null, tint = textSub, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (prefs.isPersian) "زمان اتصال" else "Connection time", color = textSub, fontSize = 12.sp)
+                                        Text(
+                                            tr(prefs.lang, "Connection time", "زمان اتصال", "کاتی پەیوەندی"),
+                                            color = textSub,
+                                            fontSize = 12.sp
+                                        )
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     val hh = (elapsedSec / 3600).toString().padStart(2, '0')
@@ -678,9 +703,17 @@ fun MeriVpnApp() {
                                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
                                     }
                                     Spacer(Modifier.height(22.dp))
-                                    Text(if (prefs.isPersian) "سرور فعال" else "Active server", color = textSub, fontSize = 11.sp)
+                                    Text(
+                                        tr(prefs.lang, "Active server", "سرور فعال", "ڕاژەکاری چالاک"),
+                                        color = textSub,
+                                        fontSize = 11.sp
+                                    )
                                     Text(prefs.serverName, color = textMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                    Text(if (prefs.isPersian) "شناسه: ${prefs.serverId}" else "Server ID: ${prefs.serverId}", color = textSub, fontSize = 11.sp)
+                                    Text(
+                                        tr(prefs.lang, "Server ID: ${prefs.serverId}", "شناسه: ${prefs.serverId}", "ناسنامەی ڕاژەکار: ${prefs.serverId}"),
+                                        color = textSub,
+                                        fontSize = 11.sp
+                                    )
                                 }
                             }
                         }
@@ -702,6 +735,36 @@ fun MeriVpnApp() {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LangOptionChip(
+    label: String,
+    selected: Boolean,
+    warmAccent: Color,
+    bgTop: Color,
+    textMain: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (selected) warmAccent else bgTop,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
+        ) {
+            Text(
+                text = label,
+                color = if (selected) Color(0xFF1A1006) else textMain,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                maxLines = 1
+            )
         }
     }
 }
