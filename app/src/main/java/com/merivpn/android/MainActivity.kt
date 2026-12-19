@@ -89,7 +89,7 @@ import kotlin.math.ceil
 import kotlin.math.sin
 
 private const val MERI_PREFS_NAME = "merivpn_prefs"
-private const val CONNECT_LOCK_MS = 20_000L
+private const val CONNECT_LOCK_MS = 23_000L
 
 private enum class MeriConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
