@@ -97,7 +97,7 @@ private enum class MeriConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
 private data class MeriPrefsState(
     val isPersian: Boolean = false,
-    val isDark: Boolean = false,
+    val isDark: Boolean = true,
     val serverName: String = "Netherlands",
     val serverId: String = "3081",
     val flagEmoji: String = "🇳🇱"
@@ -107,7 +107,7 @@ private fun loadMeriPrefs(context: Context): MeriPrefsState {
     val p = context.getSharedPreferences(MERI_PREFS_NAME, Context.MODE_PRIVATE)
     return MeriPrefsState(
         isPersian = p.getBoolean("is_persian", false),
-        isDark = p.getBoolean("is_dark", false),
+        isDark = p.getBoolean("is_dark", true),
         serverName = p.getString("server_name", "Netherlands") ?: "Netherlands",
         serverId = p.getString("server_id", "3081") ?: "3081",
         flagEmoji = p.getString("flag", "🇳🇱") ?: "🇳🇱"
@@ -562,7 +562,6 @@ fun MeriVpnApp() {
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Header
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -616,7 +615,6 @@ fun MeriVpnApp() {
                         }
                     }
 
-                    // Center map + power button
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -627,9 +625,8 @@ fun MeriVpnApp() {
                             painter = painterResource(id = R.drawable.bg_meri_map),
                             contentDescription = null,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(350.dp)
-                                .alpha(if (prefs.isDark) 0.42f else 0.72f),
+                                .fillMaxSize()
+                                .alpha(if (prefs.isDark) 0.78f else 0.72f),
                             contentScale = ContentScale.Crop
                         )
 
@@ -695,7 +692,6 @@ fun MeriVpnApp() {
                         }
                     }
 
-                    // Bottom cards
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AnimatedVisibility(visible = connState == MeriConnState.CONNECTED) {
                             Surface(
