@@ -144,6 +144,12 @@ private fun localize(lang: AppLanguage, en: String, fa: String, ckb: String): St
         AppLanguage.CKB -> ckb
     }
 
+private fun findRawResId(context: Context, name: String): Int =
+    context.resources.getIdentifier(name, "raw", context.packageName)
+
+private fun findDrawableResId(context: Context, name: String): Int =
+    context.resources.getIdentifier(name, "drawable", context.packageName)
+
 private fun readPrefs(context: Context): UserPrefs {
     val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val code = sp.getString("lang_code", null) ?: "en"
@@ -287,12 +293,8 @@ fun DaniVpnRoot() {
             val timeProgress = (elapsedMs.toFloat() / SPLASH_SYNC_MS.toFloat()).coerceIn(0f, 1f)
             syncProgress = maxOf(timeProgress, if (syncDone) 1f else realProgress * 0.9f).coerceAtMost(1f)
 
-            if (elapsedMs >= 10_000L && !syncDone) {
-                canSkipWithCache = true
-            }
-            if (elapsedMs >= SPLASH_SYNC_MS && syncDone) {
-                break
-            }
+            if (elapsedMs >= 10_000L && !syncDone) canSkipWithCache = true
+            if (elapsedMs >= SPLASH_SYNC_MS && syncDone) break
             delay(250L)
         }
 
@@ -307,9 +309,7 @@ fun DaniVpnRoot() {
             val cached = parseServers(
                 context.getSharedPreferences(SERVERS_CACHE, Context.MODE_PRIVATE).getString("servers_json", null)
             )
-            if (cached.isNotEmpty()) {
-                servers = cached
-            }
+            if (cached.isNotEmpty()) servers = cached
             syncJob.cancel()
         }
         showSplash = false
@@ -400,9 +400,8 @@ fun DaniVpnRoot() {
         label = "arc"
     )
 
-    val rawVideoUri = remember(context.packageName) {
-        Uri.parse("android.resource://${context.packageName}/${R.raw.meri_globe_spin}")
-    }
+    val globeResId = remember(context.packageName) { findRawResId(context, "meri_globe_spin") }
+    val shieldResId = remember(context.packageName) { findDrawableResId(context, "ic_meri_shield") }
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
         Box(
@@ -410,18 +409,20 @@ fun DaniVpnRoot() {
                 .fillMaxSize()
                 .background(Brush.verticalGradient(listOf(surfaceTop, surfaceBottom)))
         ) {
-            if (!showSplash && !openSettings) {
+            if (!showSplash && !openSettings && globeResId != 0) {
+                val globeUri = Uri.parse("android.resource://${context.packageName}/$globeResId")
                 AndroidView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
                             globePlayer = this
-                            setVideoURI(rawVideoUri)
+                            setVideoURI(globeUri)
                             setOnTouchListener { _, _ -> true }
                             setOnPreparedListener { mp ->
                                 mp.isLooping = false
                                 seekTo(1)
                                 pause()
                             }
+                            setOnErrorListener { _, _, _ -> true }
                             setOnCompletionListener {
                                 pause()
                                 if (phase == ConnPhase.CONNECTING) {
@@ -438,11 +439,9 @@ fun DaniVpnRoot() {
                                 view.pause()
                                 view.seekTo(1)
                             }
-                            ConnPhase.CONNECTING -> {
-                                if (!view.isPlaying) {
-                                    view.seekTo(0)
-                                    view.start()
-                                }
+                            ConnPhase.CONNECTING -> if (!view.isPlaying) {
+                                view.seekTo(0)
+                                view.start()
                             }
                             ConnPhase.CONNECTED -> view.pause()
                         }
@@ -481,6 +480,7 @@ fun DaniVpnRoot() {
                         phase = phase,
                         countdownSec = countdownSec,
                         activeSec = activeSec,
+                        shieldResId = shieldResId,
                         cardFill = cardFill,
                         cardStroke = cardStroke,
                         inkPrimary = inkPrimary,
@@ -507,9 +507,7 @@ fun DaniVpnRoot() {
                             val next = servers.getOrElse((currentIdx + 1) % servers.size.coerceAtLeast(1)) {
                                 DEFAULT_SERVERS.first()
                             }
-                            saveChange {
-                                it.copy(serverLabel = next.name, serverCode = next.id, flag = next.flag)
-                            }
+                            saveChange { it.copy(serverLabel = next.name, serverCode = next.id, flag = next.flag) }
                         }
                     )
                 }
@@ -547,69 +545,52 @@ private fun SplashSyncScreen(
     onContinueWithCache: () -> Unit
 ) {
     val context = LocalContext.current
-    val splashUri = remember(context.packageName) {
-        Uri.parse("android.resource://${context.packageName}/${R.raw.dani_splash_30s}")
-    }
+    val splashResId = remember(context.packageName) { findRawResId(context, "dani_splash_30s") }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx ->
-                VideoView(ctx).apply {
-                    setVideoURI(splashUri)
-                    setOnTouchListener { _, _ -> true }
-                    setOnPreparedListener { mp: MediaPlayer ->
-                        mp.isLooping = false
-                        start()
+        if (splashResId != 0) {
+            val splashUri = Uri.parse("android.resource://${context.packageName}/$splashResId")
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setVideoURI(splashUri)
+                        setOnTouchListener { _, _ -> true }
+                        setOnPreparedListener { mp: MediaPlayer ->
+                            mp.isLooping = false
+                            start()
+                        }
+                        setOnErrorListener { _, _, _ -> true }
                     }
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0xFF140D08), Color(0xFF0B0705))))
+            )
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0xFF0B0705).copy(alpha = 0.55f),
-                            Color(0xFF0B0705).copy(alpha = 0.92f)
-                        )
+                        listOf(Color.Transparent, Color(0xFF0B0705).copy(alpha = 0.55f), Color(0xFF0B0705).copy(alpha = 0.92f))
                     )
                 )
         )
 
         Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 26.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Surface(
-                color = panelFill,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, cardStroke),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            Surface(color = panelFill, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, cardStroke), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(status, color = inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${(progress * 100).toInt()}% • ${elapsedSec}s",
-                            color = goldAccent,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("${(progress * 100).toInt()}% • ${elapsedSec}s", color = goldAccent, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                     }
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },
@@ -619,13 +600,9 @@ private fun SplashSyncScreen(
                     )
                 }
             }
-
             if (canSkipWithCache) {
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onContinueWithCache,
-                    border = BorderStroke(1.dp, cardStroke)
-                ) {
+                OutlinedButton(onClick = onContinueWithCache, border = BorderStroke(1.dp, cardStroke)) {
                     Text("Continue with cache", color = inkPrimary, fontSize = 12.sp)
                 }
             }
@@ -646,10 +623,7 @@ private fun SettingsScreen(
     onSelectLang: (AppLanguage) -> Unit
 ) {
     val context = LocalContext.current
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 84.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 84.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Surface(color = panelFill, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, cardStroke), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -722,6 +696,7 @@ private fun MainDashboard(
     phase: ConnPhase,
     countdownSec: Int,
     activeSec: Int,
+    shieldResId: Int,
     cardFill: Color,
     cardStroke: Color,
     inkPrimary: Color,
@@ -742,7 +717,9 @@ private fun MainDashboard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(46.dp).clip(CircleShape).background(cardFill).border(1.dp, cardStroke, CircleShape), contentAlignment = Alignment.Center) {
-                        Image(painter = painterResource(id = R.drawable.ic_meri_shield), contentDescription = "Shield", modifier = Modifier.size(40.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        if (shieldResId != 0) {
+                            Image(painter = painterResource(id = shieldResId), contentDescription = "Shield", modifier = Modifier.size(40.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -786,7 +763,9 @@ private fun MainDashboard(
                 }
                 Surface(color = Color(0xFF1A110A).copy(alpha = 0.90f), shape = CircleShape, border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.85f)), modifier = Modifier.size(68.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Image(painter = painterResource(id = R.drawable.ic_meri_shield), contentDescription = "Power", modifier = Modifier.size(46.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        if (shieldResId != 0) {
+                            Image(painter = painterResource(id = shieldResId), contentDescription = "Power", modifier = Modifier.size(46.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        }
                     }
                 }
             }
