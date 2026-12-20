@@ -56,9 +56,7 @@ import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Policy
@@ -67,7 +65,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,7 +79,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -122,7 +118,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val PREFS_NAME = "danivpn_prefs"
+private const val PREFS_NAME = "merivpn_prefs"
 private const val CONNECT_LOCK_MS = 23_000L
 
 private enum class ConnPhase { IDLE, CONNECTING, CONNECTED }
@@ -159,7 +155,7 @@ private data class UserPrefs(
     val serverLabel: String = "Netherlands",
     val serverCode: String = "3081",
     val flag: String = "🇳🇱",
-    val referralCode: String = "DANI-4469",
+    val referralCode: String = "MERI-4469",
     val invitedCount: Int = 0,
     val bonusDays: Int = 0,
     val redeemedVoucher: String = ""
@@ -181,7 +177,7 @@ private fun readPrefs(context: Context): UserPrefs {
         serverLabel = sp.getString("server_name", "Netherlands") ?: "Netherlands",
         serverCode = sp.getString("server_id", "3081") ?: "3081",
         flag = sp.getString("flag", "🇳🇱") ?: "🇳🇱",
-        referralCode = sp.getString("ref_code", "DANI-4469") ?: "DANI-4469",
+        referralCode = sp.getString("ref_code", "MERI-4469") ?: "MERI-4469",
         invitedCount = sp.getInt("invited_count", 0),
         bonusDays = sp.getInt("bonus_days", 0),
         redeemedVoucher = sp.getString("voucher_code", "") ?: ""
@@ -229,12 +225,12 @@ private suspend fun pingServers(list: List<VpnServer>): List<VpnServer> = withCo
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { DaniVpnRoot() }
+        setContent { MeriVpnRoot() }
     }
 }
 
 @Composable
-fun DaniVpnRoot() {
+fun MeriVpnRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -252,9 +248,9 @@ fun DaniVpnRoot() {
     var phase by remember { mutableStateOf(ConnPhase.IDLE) }
     var countdownSec by rememberSaveable { mutableIntStateOf((CONNECT_LOCK_MS / 1000L).toInt()) }
     var activeSec by rememberSaveable { mutableIntStateOf(0) }
-    var usedMb by rememberSaveable { mutableFloatStateOf(0f) }
-    var downMbps by rememberFloatStateOf(0f)
-    var upMbps by rememberFloatStateOf(0f)
+    var usedMb by rememberSaveable { mutableStateOf(0f) }
+    var downMbps by remember { mutableStateOf(0f) }
+    var upMbps by remember { mutableStateOf(0f) }
 
     var notice by remember { mutableStateOf<String?>(null) }
     var globePlayer by remember { mutableStateOf<VideoView?>(null) }
@@ -298,7 +294,7 @@ fun DaniVpnRoot() {
                         System.currentTimeMillis() - startedAt
                     }
                     val remaining = (CONNECT_LOCK_MS - pos).coerceAtLeast(0L)
-                    countdownSec = ceil(remaining / 1000.0).toInt()
+                    countdownSec = ceil(remaining.toDouble() / 1000.0).toInt()
                     if (pos >= CONNECT_LOCK_MS) {
                         view?.pause()
                         activeSec = 0
@@ -532,7 +528,7 @@ fun DaniVpnRoot() {
                         },
                         onCopyReferral = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("DaniVpn Referral", prefs.referralCode))
+                            cm.setPrimaryClip(ClipData.newPlainText("MeriVpn Referral", prefs.referralCode))
                             notice = localize(
                                 prefs.language,
                                 en = "Referral code copied.",
@@ -543,7 +539,7 @@ fun DaniVpnRoot() {
                         onShareReferral = {
                             val share = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "Join DaniVpn with my referral code: ${prefs.referralCode}")
+                                putExtra(Intent.EXTRA_TEXT, "Join MeriVpn with my referral code: ${prefs.referralCode}")
                             }
                             context.startActivity(Intent.createChooser(share, null))
                         },
@@ -768,7 +764,7 @@ private fun MainDashboard(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("DaniVpn", color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                        Text("MeriVpn", color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                         Text(
                             localize(prefs.language, "Secure and stable connection", "اتصال امن و پایدار", "پەیوەندیی پارێزراو و جێگیر"),
                             color = inkSecondary,
@@ -790,7 +786,7 @@ private fun MainDashboard(
                         IconButton(onClick = {
                             val share = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "DaniVpn")
+                                putExtra(Intent.EXTRA_TEXT, "MeriVpn")
                             }
                             context.startActivity(Intent.createChooser(share, null))
                         }) {
@@ -847,7 +843,6 @@ private fun MainDashboard(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // دکمه سپر پاور (روشن/خاموش)
                 Box(
                     modifier = Modifier
                         .size(92.dp)
@@ -885,16 +880,15 @@ private fun MainDashboard(
                     }
                 }
 
-                // هاب رادیکال کنار سپر پاور
                 Box(
                     modifier = Modifier.size(164.dp),
                     contentAlignment = Alignment.BottomStart
                 ) {
                     val items = listOf(
                         Triple(RadialTool.VOUCHER, Icons.Default.CardGiftcard, -90.0),
-                        Triple(RadialTool.REFERRAL, Icons.Default.GroupAdd, -55.0),
-                        Triple(RadialTool.USAGE, Icons.Default.DataUsage, -25.0),
-                        Triple(RadialTool.SPEED, Icons.Default.Speed, 0.0)
+                        Triple(RadialTool.REFERRAL, Icons.Default.Share, -55.0),
+                        Triple(RadialTool.USAGE, Icons.Default.Schedule, -25.0),
+                        Triple(RadialTool.SPEED, Icons.Default.Bolt, 0.0)
                     )
                     val radiusPx = 94f * spread
 
@@ -903,24 +897,27 @@ private fun MainDashboard(
                         val dx = (cos(rad) * radiusPx).roundToInt()
                         val dy = (sin(rad) * radiusPx).roundToInt()
 
-                        AnimatedVisibility(
-                            visible = radialOpen,
-                            enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
-                            exit = scaleOut(tween(150)) + fadeOut(),
+                        Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .offset { IntOffset(dx, dy) }
                         ) {
-                            Surface(
-                                color = panelFill,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clickable { onSelectTool(tool) }
+                            AnimatedVisibility(
+                                visible = radialOpen,
+                                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                                exit = scaleOut(tween(150)) + fadeOut()
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(icon, contentDescription = tool.name, tint = goldAccent, modifier = Modifier.size(20.dp))
+                                Surface(
+                                    color = panelFill,
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clickable { onSelectTool(tool) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(icon, contentDescription = tool.name, tint = goldAccent, modifier = Modifier.size(20.dp))
+                                    }
                                 }
                             }
                         }
@@ -1201,17 +1198,17 @@ private fun SplashScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_meri_shield),
-                    contentDescription = "DaniVpn",
+                    contentDescription = "MeriVpn",
                     modifier = Modifier.size(84.dp).clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
             }
             Spacer(Modifier.height(18.dp))
-            Text("DaniVpn", color = inkPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("MeriVpn", color = inkPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text("SECURE CONNECTION", color = inkSecondary, fontSize = 12.sp, letterSpacing = 2.sp)
         }
-        Text("DANIVPN • SECURE CONNECTION", color = inkSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp)
+        Text("MERIVPN • SECURE CONNECTION", color = inkSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp)
     }
 }
 
@@ -1314,13 +1311,13 @@ private fun SettingsScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:support@danivpn.org")))
+                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:support@merivpn.org")))
                         }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.Email, null, tint = goldAccent)
                         Spacer(Modifier.width(10.dp))
-                        Text("support@danivpn.org", color = inkPrimary, modifier = Modifier.weight(1f))
+                        Text("support@merivpn.org", color = inkPrimary, modifier = Modifier.weight(1f))
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = inkSecondary)
                     }
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
