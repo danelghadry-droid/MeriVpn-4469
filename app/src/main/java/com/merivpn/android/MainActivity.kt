@@ -877,33 +877,34 @@ private fun MainDashboard(
                 }
 
                 Box(
-                    modifier = Modifier.size(164.dp),
+                    modifier = Modifier.size(230.dp),
                     contentAlignment = Alignment.BottomStart
                 ) {
                     val items = listOf(
-                        Triple(RadialTool.VOUCHER, Icons.Default.CardGiftcard, -90.0),
-                        Triple(RadialTool.REFERRAL, Icons.Default.Share, -55.0),
-                        Triple(RadialTool.USAGE, Icons.Default.Schedule, -25.0),
-                        Triple(RadialTool.SPEED, Icons.Default.Bolt, 0.0)
+                        Triple(RadialTool.VOUCHER, Icons.Default.CardGiftcard, -92.0),
+                        Triple(RadialTool.REFERRAL, Icons.Default.Share, -64.0),
+                        Triple(RadialTool.USAGE, Icons.Default.Schedule, -36.0),
+                        Triple(RadialTool.SPEED, Icons.Default.Bolt, -8.0)
                     )
-                    val radiusPx = 94f * spread
+                    val radiusPx = 112f * spread
+                    val rtlSign = if (prefs.language.isRtl) -1f else 1f
 
                     items.forEach { (tool, icon, angleDeg) ->
                         val rad = Math.toRadians(angleDeg)
-                        val dx = (cos(rad) * radiusPx).roundToInt()
-                        val dy = (sin(rad) * radiusPx).roundToInt()
+                        val dx = cos(rad).toFloat() * radiusPx * rtlSign
+                        val dy = sin(rad).toFloat() * radiusPx
 
                         if (spread > 0.02f) {
                             Surface(
                                 color = panelFill,
                                 shape = CircleShape,
-                                border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
+                                border = BorderStroke(1.2.dp, goldAccent.copy(alpha = 0.85f)),
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .offset { IntOffset(dx, dy) }
-                                    .scale(0.35f + 0.65f * spread)
+                                    .offset { IntOffset(dx.roundToInt(), dy.roundToInt()) }
+                                    .scale(0.45f + 0.55f * spread)
                                     .alpha(spread.coerceIn(0f, 1f))
-                                    .size(46.dp)
+                                    .size(48.dp)
                                     .clickable { onSelectTool(tool) }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -911,7 +912,7 @@ private fun MainDashboard(
                                         imageVector = icon,
                                         contentDescription = tool.name,
                                         tint = goldAccent,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
                             }
@@ -923,6 +924,7 @@ private fun MainDashboard(
                         shape = CircleShape,
                         border = BorderStroke(1.2.dp, goldAccent.copy(alpha = 0.75f)),
                         modifier = Modifier
+                            .align(Alignment.BottomStart)
                             .size(56.dp)
                             .clickable(onClick = onToggleRadial)
                     ) {
