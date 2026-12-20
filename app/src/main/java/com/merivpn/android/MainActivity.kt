@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -20,10 +19,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -87,6 +82,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -897,27 +893,26 @@ private fun MainDashboard(
                         val dx = (cos(rad) * radiusPx).roundToInt()
                         val dy = (sin(rad) * radiusPx).roundToInt()
 
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .offset { IntOffset(dx, dy) }
-                        ) {
-                            AnimatedVisibility(
-                                visible = radialOpen,
-                                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
-                                exit = scaleOut(tween(150)) + fadeOut()
+                        if (spread > 0.02f) {
+                            Surface(
+                                color = panelFill,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset { IntOffset(dx, dy) }
+                                    .scale(0.35f + 0.65f * spread)
+                                    .alpha(spread.coerceIn(0f, 1f))
+                                    .size(46.dp)
+                                    .clickable { onSelectTool(tool) }
                             ) {
-                                Surface(
-                                    color = panelFill,
-                                    shape = CircleShape,
-                                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clickable { onSelectTool(tool) }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(icon, contentDescription = tool.name, tint = goldAccent, modifier = Modifier.size(20.dp))
-                                    }
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = tool.name,
+                                        tint = goldAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
