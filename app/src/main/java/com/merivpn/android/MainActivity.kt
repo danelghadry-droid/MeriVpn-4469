@@ -1,4 +1,4 @@
-package com.merivpn.app // <-- پکیج خودت را جایگزین کن
+package com.merivpn.android
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -173,7 +173,10 @@ fun MeriVpnScreen() {
                 }
             }
 
-            Text("سرور فعال: ${selectedServer.flag} ${selectedServer.city} (${selectedServer.host}:${selectedServer.port})", color = inkPrimary)
+            Text(
+                "سرور فعال: ${selectedServer.flag} ${selectedServer.city} (${selectedServer.host}:${selectedServer.port})",
+                color = inkPrimary
+            )
 
             servers.forEach { srv ->
                 val isSelected = srv.id == selectedServer.id && srv.host == selectedServer.host
