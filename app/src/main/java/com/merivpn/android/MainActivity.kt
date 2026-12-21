@@ -110,6 +110,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -130,6 +131,7 @@ import kotlin.math.sin
 
 private const val PREFS_NAME = "merivpn_prefs"
 private const val CONNECT_LOCK_MS = 23_000L
+private const val SPLASH_SYNC_MS = 30_000L
 
 private enum class ConnPhase { IDLE, CONNECTING, CONNECTED }
 
@@ -331,16 +333,28 @@ private fun localize(lang: AppLanguage, key: String): String = when (key) {
         AppLanguage.EN -> "Active server"
     }
     "server_list" -> when (lang) {
-        AppLanguage.FA -> "لیست ۲۰ سرور (۵ کشور)"
-        AppLanguage.CKB -> "لیستی ٢٠ ڕاژەکار (٥ وڵات)"
-        AppLanguage.AR -> "قائمة ٢٠ خادمًا (٥ دول)"
-        AppLanguage.FR -> "20 serveurs (5 pays)"
-        AppLanguage.DE -> "20 Server (5 Länder)"
-        AppLanguage.ES -> "20 servidores (5 países)"
-        AppLanguage.TR -> "20 Sunucu (5 Ülke)"
-        AppLanguage.RU -> "20 серверов (5 стран)"
-        AppLanguage.ZH -> "20个服务器（5个国家）"
-        AppLanguage.EN -> "20 Servers (5 Countries)"
+        AppLanguage.FA -> "فهرست سرورها"
+        AppLanguage.CKB -> "لیستی ڕاژەکارەکان"
+        AppLanguage.AR -> "قائمة الخوادم"
+        AppLanguage.FR -> "Liste des serveurs"
+        AppLanguage.DE -> "Serverliste"
+        AppLanguage.ES -> "Lista de servidores"
+        AppLanguage.TR -> "Sunucu listesi"
+        AppLanguage.RU -> "Список серверов"
+        AppLanguage.ZH -> "服务器列表"
+        AppLanguage.EN -> "Server List"
+    }
+    "splash_sync_sub" -> when (lang) {
+        AppLanguage.FA -> "تحلیل و آپدیت ۲۰ سرور..."
+        AppLanguage.CKB -> "شیکردنەوە و نوێکردنەوەی ٢٠ ڕاژەکار..."
+        AppLanguage.AR -> "تحليل وتحديث ٢٠ خادمًا..."
+        AppLanguage.FR -> "Analyse de 20 serveurs..."
+        AppLanguage.DE -> "Analysiere 20 Server..."
+        AppLanguage.ES -> "Analizando 20 servidores..."
+        AppLanguage.TR -> "20 sunucu analiz ediliyor..."
+        AppLanguage.RU -> "Анализ 20 серверов..."
+        AppLanguage.ZH -> "正在分析20个服务器..."
+        AppLanguage.EN -> "Analyzing 20 servers..."
     }
     "fastest_server" -> when (lang) {
         AppLanguage.FA -> "انتخاب سریع‌ترین سرور"
@@ -492,6 +506,16 @@ private fun pulseKeyframes(phase: ConnPhase): KeyframesSpec<Float> = when (phase
     }
 }
 
+private val shieldHeartbeatSpec: KeyframesSpec<Float> = keyframes {
+    durationMillis = 1400
+    1.0f at 0
+    1.09f at 180 using FastOutSlowInEasing
+    1.01f at 360
+    1.06f at 540 using FastOutSlowInEasing
+    1.0f at 820
+    1.0f at 1400
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -516,6 +540,8 @@ fun MeriVpnRoot() {
     var liveUploadMbps by remember { mutableStateOf(0f) }
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
+    var syncRemainingSec by rememberSaveable { mutableIntStateOf(30) }
+    var syncProgress by remember { mutableStateOf(0f) }
     var openSettings by rememberSaveable { mutableStateOf(false) }
 
     var phase by remember { mutableStateOf(ConnPhase.IDLE) }
@@ -573,9 +599,42 @@ fun MeriVpnRoot() {
     }
 
     LaunchedEffect(Unit) {
-        delay(1200L)
+        if (!showSplash) {
+            servers = pingServers(SERVER_LIST)
+            return@LaunchedEffect
+        }
+        val startMs = System.currentTimeMillis()
+        var currentServers = SERVER_LIST
+        var lastPingCycle = -1L
+
+        while (true) {
+            val elapsed = (System.currentTimeMillis() - startMs).coerceAtMost(SPLASH_SYNC_MS)
+            syncProgress = elapsed / SPLASH_SYNC_MS.toFloat()
+            syncRemainingSec = ceil((SPLASH_SYNC_MS - elapsed) / 1000.0).toInt().coerceAtLeast(0)
+
+            val cycle = elapsed / 10_000L
+            if (cycle != lastPingCycle) {
+                lastPingCycle = cycle
+                currentServers = pingServers(currentServers)
+                servers = currentServers
+            }
+
+            if (elapsed >= SPLASH_SYNC_MS) break
+            delay(200L)
+        }
+
+        currentServers.firstOrNull { it.latencyMs != null }?.let { best ->
+            val updated = prefs.copy(
+                serverLabel = best.country,
+                serverCity = best.city,
+                serverCode = best.id,
+                flag = best.flag
+            )
+            writePrefs(context, updated)
+            prefs = updated
+        }
         showSplash = false
-        servers = pingServers(SERVER_LIST)
+
         if (prefs.autoConnect && !autoConnectTriggered && phase == ConnPhase.IDLE) {
             autoConnectTriggered = true
             activeSec = 0
@@ -734,7 +793,16 @@ fun MeriVpnRoot() {
                     .statusBarsPadding()
             ) {
                 when {
-                    showSplash -> SplashScreen(panelFill, cardStroke, inkPrimary, inkSecondary)
+                    showSplash -> SplashScreen(
+                        lang = prefs.language,
+                        remainingSec = syncRemainingSec,
+                        progress = syncProgress,
+                        panelFill = panelFill,
+                        cardStroke = cardStroke,
+                        inkPrimary = inkPrimary,
+                        inkSecondary = inkSecondary,
+                        goldAccent = goldAccent
+                    )
                     openSettings -> SettingsScreen(
                         prefs = prefs,
                         panelFill = panelFill,
@@ -958,183 +1026,48 @@ fun MeriVpnRoot() {
 }
 
 @Composable
-private fun SpeedometerDialog(
-    title: String,
-    isConnected: Boolean,
-    regionText: String,
-    downloadMbps: Float,
-    uploadMbps: Float,
-    isTesting: Boolean,
-    panelFill: Color,
-    cardFill: Color,
-    goldAccent: Color,
-    inkPrimary: Color,
-    inkSecondary: Color,
-    onClose: () -> Unit,
-    onRestart: () -> Unit
-) {
-    val clamped = downloadMbps.coerceIn(0f, 120f)
-    val animatedSpeed by animateFloatAsState(
-        targetValue = clamped,
-        animationSpec = tween(350, easing = FastOutSlowInEasing),
-        label = "speed_needle"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
-            .clickable(onClick = onClose),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = panelFill,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.55f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .clickable(enabled = false) {}
-        ) {
-            Column(
-                Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(title, color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, null, tint = inkSecondary)
-                    }
-                }
-
-                Box(modifier = Modifier.size(176.dp), contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 14.dp.toPx()
-                        val pad = stroke / 2f + 6.dp.toPx()
-                        val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
-                        val startAngle = 145f
-                        val sweepTotal = 250f
-
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.12f),
-                            startAngle = startAngle,
-                            sweepAngle = sweepTotal,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            brush = Brush.sweepGradient(listOf(goldAccent, Color(0xFF10B981))),
-                            startAngle = startAngle,
-                            sweepAngle = (animatedSpeed / 120f) * sweepTotal,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-
-                        val angleRad = Math.toRadians((startAngle + (animatedSpeed / 120f) * sweepTotal).toDouble())
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val needleLen = size.minDimension * 0.34f
-                        drawLine(
-                            color = goldAccent,
-                            start = center,
-                            end = Offset(
-                                center.x + (cos(angleRad) * needleLen).toFloat(),
-                                center.y + (sin(angleRad) * needleLen).toFloat()
-                            ),
-                            strokeWidth = 4.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        drawCircle(color = inkPrimary, radius = 6.dp.toPx(), center = center)
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.offset(y = 38.dp)
-                    ) {
-                        Text(
-                            String.format(Locale.US, "%.1f", animatedSpeed),
-                            color = Color(0xFF10B981),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 24.sp
-                        )
-                        Text("Mbps", color = inkSecondary, fontSize = 11.sp)
-                    }
-                }
-
-                Surface(
-                    color = cardFill.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.38f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "↓ ${String.format(Locale.US, "%.1f", if (isConnected || isTesting) downloadMbps else 0f)}",
-                            color = Color(0xFF10B981),
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "↑ ${String.format(Locale.US, "%.1f", if (isConnected || isTesting) uploadMbps else 0f)}",
-                            color = goldAccent,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            regionText,
-                            color = inkPrimary,
-                            fontSize = 10.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = onRestart,
-                    enabled = !isTesting,
-                    colors = ButtonDefaults.buttonColors(containerColor = goldAccent, contentColor = Color(0xFF1A1006)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isTesting) {
-                        CircularProgressIndicator(color = Color(0xFF1A1006), strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                    } else {
-                        Icon(Icons.Default.Speed, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Re-test", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SplashScreen(
+    lang: AppLanguage,
+    remainingSec: Int,
+    progress: Float,
     panelFill: Color,
     cardStroke: Color,
     inkPrimary: Color,
-    inkSecondary: Color
+    inkSecondary: Color,
+    goldAccent: Color
 ) {
+    val beatTransition = rememberInfiniteTransition(label = "splash_shield_beat")
+    val beatScale by beatTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = shieldHeartbeatSpec,
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "beat_scale"
+    )
+    val glowAlpha by beatTransition.animateFloat(
+        initialValue = 0.06f,
+        targetValue = 0.24f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "gold_aura"
+    )
+
+    val silverGrey = Color(0xFF9CA3AF)
+    val formattedCountdown = "00:${remainingSec.coerceIn(0, 30).toString().padStart(2, '0')}"
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(48.dp))
+
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
@@ -1147,7 +1080,9 @@ private fun SplashScreen(
                 Image(
                     painter = painterResource(id = R.drawable.ic_meri_shield),
                     contentDescription = "MeriVpn",
-                    modifier = Modifier.size(84.dp).clip(CircleShape),
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
             }
@@ -1156,7 +1091,117 @@ private fun SplashScreen(
             Spacer(Modifier.height(6.dp))
             Text("SECURE CONNECTION", color = inkSecondary, fontSize = 12.sp, letterSpacing = 2.sp)
         }
-        Text("MERIVPN • SECURE CONNECTION", color = inkSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp)
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = panelFill.copy(alpha = 0.86f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.42f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = localize(lang, "server_list"),
+                                color = inkPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = formattedCountdown,
+                                color = goldAccent,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = localize(lang, "splash_sync_sub"),
+                            color = inkSecondary,
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(silverGrey.copy(alpha = 0.22f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(silverGrey, goldAccent.copy(alpha = 0.92f), goldAccent)
+                                        )
+                                    )
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize().scale(beatScale)) {
+                            drawCircle(
+                                color = goldAccent.copy(alpha = glowAlpha),
+                                radius = size.minDimension * 0.50f
+                            )
+                        }
+                        Surface(
+                            color = Color(0xFF160E09),
+                            shape = RoundedCornerShape(11.dp),
+                            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .scale(beatScale)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_meri_shield),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                "MERIVPN • SECURE CONNECTION",
+                color = inkSecondary,
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp
+            )
+        }
     }
 }
 
@@ -1567,7 +1612,6 @@ private fun MainDashboard(
                 .padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // پاپ‌آپ شناور و روانِ پشتیبانی (اینستاگرام @x3zirk، واتس‌اپ و تلگرام)
             AnimatedVisibility(
                 visible = showSupportPopover,
                 enter = fadeIn(tween(180)) + scaleIn(
@@ -1900,6 +1944,171 @@ private fun MainDashboard(
                         color = inkSecondary,
                         fontSize = 11.sp
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedometerDialog(
+    title: String,
+    isConnected: Boolean,
+    regionText: String,
+    downloadMbps: Float,
+    uploadMbps: Float,
+    isTesting: Boolean,
+    panelFill: Color,
+    cardFill: Color,
+    goldAccent: Color,
+    inkPrimary: Color,
+    inkSecondary: Color,
+    onClose: () -> Unit,
+    onRestart: () -> Unit
+) {
+    val clamped = downloadMbps.coerceIn(0f, 120f)
+    val animatedSpeed by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        label = "speed_needle"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = panelFill,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(title, color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Default.Close, null, tint = inkSecondary)
+                    }
+                }
+
+                Box(modifier = Modifier.size(176.dp), contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 14.dp.toPx()
+                        val pad = stroke / 2f + 6.dp.toPx()
+                        val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+                        val startAngle = 145f
+                        val sweepTotal = 250f
+
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.12f),
+                            startAngle = startAngle,
+                            sweepAngle = sweepTotal,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            brush = Brush.sweepGradient(listOf(goldAccent, Color(0xFF10B981))),
+                            startAngle = startAngle,
+                            sweepAngle = (animatedSpeed / 120f) * sweepTotal,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+
+                        val angleRad = Math.toRadians((startAngle + (animatedSpeed / 120f) * sweepTotal).toDouble())
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val needleLen = size.minDimension * 0.34f
+                        drawLine(
+                            color = goldAccent,
+                            start = center,
+                            end = Offset(
+                                center.x + (cos(angleRad) * needleLen).toFloat(),
+                                center.y + (sin(angleRad) * needleLen).toFloat()
+                            ),
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(color = inkPrimary, radius = 6.dp.toPx(), center = center)
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.offset(y = 38.dp)
+                    ) {
+                        Text(
+                            String.format(Locale.US, "%.1f", animatedSpeed),
+                            color = Color(0xFF10B981),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp
+                        )
+                        Text("Mbps", color = inkSecondary, fontSize = 11.sp)
+                    }
+                }
+
+                Surface(
+                    color = cardFill.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.38f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "↓ ${String.format(Locale.US, "%.1f", if (isConnected || isTesting) downloadMbps else 0f)}",
+                            color = Color(0xFF10B981),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "↑ ${String.format(Locale.US, "%.1f", if (isConnected || isTesting) uploadMbps else 0f)}",
+                            color = goldAccent,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            regionText,
+                            color = inkPrimary,
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onRestart,
+                    enabled = !isTesting,
+                    colors = ButtonDefaults.buttonColors(containerColor = goldAccent, contentColor = Color(0xFF1A1006)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isTesting) {
+                        CircularProgressIndicator(color = Color(0xFF1A1006), strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(Icons.Default.Speed, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Re-test", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
