@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -14,6 +15,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -40,12 +45,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -95,8 +101,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
-import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.sin
 
@@ -105,10 +109,17 @@ private const val CONNECT_LOCK_MS = 23_000L
 
 private enum class ConnPhase { IDLE, CONNECTING, CONNECTED }
 
-private enum class AppLanguage(val code: String, val isRtl: Boolean) {
-    EN("en", false),
-    FA("fa", true),
-    CKB("ckb", true);
+private enum class AppLanguage(val code: String, val nativeLabel: String, val isRtl: Boolean) {
+    EN("en", "English", false),
+    FA("fa", "فارسی", true),
+    CKB("ckb", "کوردی سۆرانی", true),
+    AR("ar", "العربية", true),
+    FR("fr", "Français", false),
+    DE("de", "Deutsch", false),
+    ES("es", "Español", false),
+    TR("tr", "Türkçe", false),
+    RU("ru", "Русский", false),
+    ZH("zh", "中文", false);
 
     companion object {
         fun from(value: String?): AppLanguage =
@@ -138,12 +149,177 @@ private data class UserPrefs(
     val flag: String = "🇳🇱"
 )
 
-private fun localize(lang: AppLanguage, en: String, fa: String, ckb: String): String =
-    when (lang) {
-        AppLanguage.EN -> en
-        AppLanguage.FA -> fa
-        AppLanguage.CKB -> ckb
+private fun localize(lang: AppLanguage, key: String): String = when (key) {
+    "settings" -> when (lang) {
+        AppLanguage.FA -> "تنظیمات"
+        AppLanguage.CKB -> "ڕێکخستنەکان"
+        AppLanguage.AR -> "الإعدادات"
+        AppLanguage.FR -> "Paramètres"
+        AppLanguage.DE -> "Einstellungen"
+        AppLanguage.ES -> "Ajustes"
+        AppLanguage.TR -> "Ayarlar"
+        AppLanguage.RU -> "Настройки"
+        AppLanguage.ZH -> "设置"
+        AppLanguage.EN -> "Settings"
     }
+    "language" -> when (lang) {
+        AppLanguage.FA -> "زبان"
+        AppLanguage.CKB -> "زمان"
+        AppLanguage.AR -> "اللغة"
+        AppLanguage.FR -> "Langue"
+        AppLanguage.DE -> "Sprache"
+        AppLanguage.ES -> "Idioma"
+        AppLanguage.TR -> "Dil"
+        AppLanguage.RU -> "Язык"
+        AppLanguage.ZH -> "语言"
+        AppLanguage.EN -> "Language"
+    }
+    "support_legal" -> when (lang) {
+        AppLanguage.FA -> "ارتباط و قوانین"
+        AppLanguage.CKB -> "پشتگیری و یاسا"
+        AppLanguage.AR -> "الدعم والقوانين"
+        AppLanguage.FR -> "Support et légal"
+        AppLanguage.DE -> "Support & Rechtliches"
+        AppLanguage.ES -> "Soporte y legal"
+        AppLanguage.TR -> "Destek ve Yasal"
+        AppLanguage.RU -> "Поддержка и правила"
+        AppLanguage.ZH -> "支持与条款"
+        AppLanguage.EN -> "Support & Legal"
+    }
+    "privacy" -> when (lang) {
+        AppLanguage.FA -> "حریم خصوصی"
+        AppLanguage.CKB -> "سیاسەتی تایبەتمەندی"
+        AppLanguage.AR -> "سياسة الخصوصية"
+        AppLanguage.FR -> "Confidentialité"
+        AppLanguage.DE -> "Datenschutz"
+        AppLanguage.ES -> "Privacidad"
+        AppLanguage.TR -> "Gizlilik Politikası"
+        AppLanguage.RU -> "Конфиденциальность"
+        AppLanguage.ZH -> "隐私政策"
+        AppLanguage.EN -> "Privacy Policy"
+    }
+    "saved" -> when (lang) {
+        AppLanguage.FA -> "تنظیمات به‌صورت خودکار ذخیره شد."
+        AppLanguage.CKB -> "ڕێکخستنەکان بە شێوەی خۆکار پاشەکەوت کران."
+        AppLanguage.AR -> "تم حفظ التفضيلات تلقائيًا."
+        AppLanguage.FR -> "Préférences enregistrées."
+        AppLanguage.DE -> "Einstellungen gespeichert."
+        AppLanguage.ES -> "Preferencias guardadas."
+        AppLanguage.TR -> "Tercihler kaydedildi."
+        AppLanguage.RU -> "Настройки сохранены."
+        AppLanguage.ZH -> "已自动保存设置。"
+        AppLanguage.EN -> "Preferences saved automatically."
+    }
+    "subtitle" -> when (lang) {
+        AppLanguage.FA -> "اتصال امن و پایدار"
+        AppLanguage.CKB -> "پەیوەندیی پارێزراو و جێگیر"
+        AppLanguage.AR -> "اتصال آمن ومستقر"
+        AppLanguage.FR -> "Connexion sécurisée et stable"
+        AppLanguage.DE -> "Sichere und stabile Verbindung"
+        AppLanguage.ES -> "Conexión segura y estable"
+        AppLanguage.TR -> "Güvenli ve kararlı bağlantı"
+        AppLanguage.RU -> "Безопасное и стабильное соединение"
+        AppLanguage.ZH -> "安全稳定的连接"
+        AppLanguage.EN -> "Secure and stable connection"
+    }
+    "ready" -> when (lang) {
+        AppLanguage.FA -> "آماده اتصال"
+        AppLanguage.CKB -> "ئامادەی پەیوەستبوون"
+        AppLanguage.AR -> "جاهز للاتصال"
+        AppLanguage.FR -> "Prêt à se connecter"
+        AppLanguage.DE -> "Bereit zum Verbinden"
+        AppLanguage.ES -> "Listo para conectar"
+        AppLanguage.TR -> "Bağlanmaya hazır"
+        AppLanguage.RU -> "Готово к подключению"
+        AppLanguage.ZH -> "准备连接"
+        AppLanguage.EN -> "Ready to connect"
+    }
+    "connecting" -> when (lang) {
+        AppLanguage.FA -> "در حال تحلیل و چرخش..."
+        AppLanguage.CKB -> "لە کاتی شیکردنەوە و سووڕان..."
+        AppLanguage.AR -> "جارٍ التحليل والاتصال..."
+        AppLanguage.FR -> "Analyse et connexion..."
+        AppLanguage.DE -> "Analyse und Verbindung..."
+        AppLanguage.ES -> "Analizando y conectando..."
+        AppLanguage.TR -> "Analiz ediliyor..."
+        AppLanguage.RU -> "Анализ и подключение..."
+        AppLanguage.ZH -> "正在分析并连接..."
+        AppLanguage.EN -> "Analyzing & rotating..."
+    }
+    "connected" -> when (lang) {
+        AppLanguage.FA -> "متصل شد"
+        AppLanguage.CKB -> "پەیوەست بوو"
+        AppLanguage.AR -> "متصل"
+        AppLanguage.FR -> "Connecté"
+        AppLanguage.DE -> "Verbunden"
+        AppLanguage.ES -> "Conectado"
+        AppLanguage.TR -> "Bağlandı"
+        AppLanguage.RU -> "Подключено"
+        AppLanguage.ZH -> "已连接"
+        AppLanguage.EN -> "Connected"
+    }
+    "conn_time" -> when (lang) {
+        AppLanguage.FA -> "زمان اتصال"
+        AppLanguage.CKB -> "کاتی پەیوەندی"
+        AppLanguage.AR -> "مدة الاتصال"
+        AppLanguage.FR -> "Durée"
+        AppLanguage.DE -> "Verbindungszeit"
+        AppLanguage.ES -> "Tiempo"
+        AppLanguage.TR -> "Bağlantı süresi"
+        AppLanguage.RU -> "Время"
+        AppLanguage.ZH -> "连接时长"
+        AppLanguage.EN -> "Connection time"
+    }
+    "active_server" -> when (lang) {
+        AppLanguage.FA -> "سرور فعال"
+        AppLanguage.CKB -> "ڕاژەکاری چالاک"
+        AppLanguage.AR -> "الخادم النشط"
+        AppLanguage.FR -> "Serveur actif"
+        AppLanguage.DE -> "Aktiver Server"
+        AppLanguage.ES -> "Servidor activo"
+        AppLanguage.TR -> "Aktif sunucu"
+        AppLanguage.RU -> "Активный сервер"
+        AppLanguage.ZH -> "当前服务器"
+        AppLanguage.EN -> "Active server"
+    }
+    "server_list" -> when (lang) {
+        AppLanguage.FA -> "لیست سرورها"
+        AppLanguage.CKB -> "لیستی ڕاژەکارەکان"
+        AppLanguage.AR -> "قائمة الخوادم"
+        AppLanguage.FR -> "Liste des serveurs"
+        AppLanguage.DE -> "Serverliste"
+        AppLanguage.ES -> "Lista de servidores"
+        AppLanguage.TR -> "Sunucu listesi"
+        AppLanguage.RU -> "Список серверов"
+        AppLanguage.ZH -> "服务器列表"
+        AppLanguage.EN -> "Server list"
+    }
+    "fastest_server" -> when (lang) {
+        AppLanguage.FA -> "سریع‌ترین سرور"
+        AppLanguage.CKB -> "خێراترین ڕاژەکار"
+        AppLanguage.AR -> "أسرع خادم"
+        AppLanguage.FR -> "Serveur le plus rapide"
+        AppLanguage.DE -> "Schnellster Server"
+        AppLanguage.ES -> "Servidor más rápido"
+        AppLanguage.TR -> "En hızlı sunucu"
+        AppLanguage.RU -> "Быстрейший сервер"
+        AppLanguage.ZH -> "最快服务器"
+        AppLanguage.EN -> "Fastest server"
+    }
+    "ping_updated" -> when (lang) {
+        AppLanguage.FA -> "پینگ به‌روزرسانی شد."
+        AppLanguage.CKB -> "پینگ نوێکرایەوە."
+        AppLanguage.AR -> "تم تحديث البنغ."
+        AppLanguage.FR -> "Ping mis à jour."
+        AppLanguage.DE -> "Ping aktualisiert."
+        AppLanguage.ES -> "Ping actualizado."
+        AppLanguage.TR -> "Ping güncellendi."
+        AppLanguage.RU -> "Пинг обновлён."
+        AppLanguage.ZH -> "延迟已更新。"
+        AppLanguage.EN -> "Ping updated."
+    }
+    else -> ""
+}
 
 private fun readPrefs(context: Context): UserPrefs {
     val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -187,24 +363,6 @@ private suspend fun pingServers(list: List<VpnServer>): List<VpnServer> = withCo
     }.sortedBy { it.latencyMs ?: Int.MAX_VALUE }
 }
 
-private suspend fun measureDownloadMbps(): Float = withContext(Dispatchers.IO) {
-    val start = System.currentTimeMillis()
-    val bytes = runCatching {
-        URL("https://speed.cloudflare.com/__down?bytes=1048576").openStream().use { input ->
-            val buf = ByteArray(16_384)
-            var total = 0
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                total += read
-            }
-            total
-        }
-    }.getOrDefault(0)
-    val elapsedSec = ((System.currentTimeMillis() - start).coerceAtLeast(1L)) / 1000f
-    if (bytes <= 0) 0f else (bytes * 8f) / (elapsedSec * 1_000_000f)
-}
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -220,10 +378,6 @@ fun MeriVpnRoot() {
     var prefs by remember { mutableStateOf(readPrefs(context)) }
     var servers by remember { mutableStateOf(SERVER_LIST) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var isTestingSpeed by remember { mutableStateOf(false) }
-    var isTestingServers by remember { mutableStateOf(false) }
-    var downloadMbps by remember { mutableStateOf<Float?>(null) }
-    var serverTestSummary by remember { mutableStateOf<String?>(null) }
     var showServerDialog by remember { mutableStateOf(false) }
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
@@ -239,52 +393,13 @@ fun MeriVpnRoot() {
     val isConnected = phase == ConnPhase.CONNECTED
     val isConnecting = phase == ConnPhase.CONNECTING
 
-    fun refreshPings(showToast: Boolean = true) {
+    fun refreshPings() {
         if (isRefreshing) return
         scope.launch {
             isRefreshing = true
             servers = pingServers(servers)
             isRefreshing = false
-            if (showToast) {
-                notice = localize(
-                    prefs.language,
-                    en = "Ping updated.",
-                    fa = "پینگ به‌روزرسانی شد.",
-                    ckb = "پینگ نوێکرایەوە."
-                )
-            }
-        }
-    }
-
-    fun runDownloadTest() {
-        if (isTestingSpeed) return
-        scope.launch {
-            isTestingSpeed = true
-            val speed = measureDownloadMbps()
-            downloadMbps = speed
-            isTestingSpeed = false
-            notice = localize(
-                prefs.language,
-                en = "Download test complete.",
-                fa = "تست سرعت دانلود انجام شد.",
-                ckb = "تاقیکردنەوەی خێرایی داگرتن تەواو بوو."
-            )
-        }
-    }
-
-    fun runServerTest() {
-        if (isTestingServers) return
-        scope.launch {
-            isTestingServers = true
-            val checked = pingServers(servers)
-            servers = checked
-            val best = checked.firstOrNull { it.latencyMs != null }
-            serverTestSummary = if (best != null) {
-                "${best.name} (${best.latencyMs}ms)"
-            } else {
-                localize(prefs.language, "No response", "پاسخی نیامد", "وەڵام نەهات")
-            }
-            isTestingServers = false
+            notice = localize(prefs.language, "ping_updated")
         }
     }
 
@@ -339,12 +454,7 @@ fun MeriVpnRoot() {
         val updated = transform(prefs)
         writePrefs(context, updated)
         prefs = updated
-        notice = localize(
-            updated.language,
-            en = "Preferences saved automatically.",
-            fa = "تنظیمات به‌صورت خودکار ذخیره شد.",
-            ckb = "ڕێکخستنەکان بە شێوەی خۆکار پاشەکەوت کران."
-        )
+        notice = localize(updated.language, "saved")
     }
 
     val layoutDir = if (prefs.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -441,29 +551,17 @@ fun MeriVpnRoot() {
             ) {
                 when {
                     showSplash -> SplashScreen(panelFill, cardStroke, inkPrimary, inkSecondary)
-                    openSettings -> {
-                        val currentPing = servers.firstOrNull { it.id == prefs.serverCode }?.latencyMs
-                        SettingsScreen(
-                            prefs = prefs,
-                            currentPingMs = currentPing,
-                            downloadMbps = downloadMbps,
-                            serverTestSummary = serverTestSummary,
-                            isRefreshingPing = isRefreshing,
-                            isTestingSpeed = isTestingSpeed,
-                            isTestingServers = isTestingServers,
-                            panelFill = panelFill,
-                            cardStroke = cardStroke,
-                            surfaceTop = surfaceTop,
-                            inkPrimary = inkPrimary,
-                            inkSecondary = inkSecondary,
-                            goldAccent = goldAccent,
-                            onBack = { openSettings = false },
-                            onSelectLang = { lang -> saveChange { it.copy(language = lang) } },
-                            onTestDownload = { runDownloadTest() },
-                            onRefreshPing = { refreshPings(showToast = true) },
-                            onTestServers = { runServerTest() }
-                        )
-                    }
+                    openSettings -> SettingsScreen(
+                        prefs = prefs,
+                        panelFill = panelFill,
+                        cardStroke = cardStroke,
+                        surfaceTop = surfaceTop,
+                        inkPrimary = inkPrimary,
+                        inkSecondary = inkSecondary,
+                        goldAccent = goldAccent,
+                        onBack = { openSettings = false },
+                        onSelectLang = { lang -> saveChange { it.copy(language = lang) } }
+                    )
                     else -> MainDashboard(
                         prefs = prefs,
                         phase = phase,
@@ -479,7 +577,7 @@ fun MeriVpnRoot() {
                         pulse = pulse,
                         arcStart = arcStart,
                         onOpenSettings = { openSettings = true },
-                        onRefresh = { refreshPings(showToast = true) },
+                        onRefresh = { refreshPings() },
                         onOpenServers = { showServerDialog = true },
                         onTogglePower = {
                             if (phase == ConnPhase.IDLE) {
@@ -521,12 +619,12 @@ fun MeriVpnRoot() {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        localize(prefs.language, "Server list", "لیست سرورها", "لیستی ڕاژەکارەکان"),
+                                        localize(prefs.language, "server_list"),
                                         color = inkPrimary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 18.sp
                                     )
-                                    IconButton(onClick = { refreshPings(showToast = true) }, enabled = !isRefreshing) {
+                                    IconButton(onClick = { refreshPings() }, enabled = !isRefreshing) {
                                         if (isRefreshing) {
                                             CircularProgressIndicator(color = goldAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                         } else {
@@ -550,10 +648,7 @@ fun MeriVpnRoot() {
                                 ) {
                                     Icon(Icons.Default.Bolt, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        localize(prefs.language, "Fastest server", "سریع‌ترین سرور", "خێراترین ڕاژەکار"),
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text(localize(prefs.language, "fastest_server"), fontWeight = FontWeight.Bold)
                                 }
 
                                 servers.forEach { srv ->
@@ -666,12 +761,6 @@ private fun SplashScreen(
 @Composable
 private fun SettingsScreen(
     prefs: UserPrefs,
-    currentPingMs: Int?,
-    downloadMbps: Float?,
-    serverTestSummary: String?,
-    isRefreshingPing: Boolean,
-    isTestingSpeed: Boolean,
-    isTestingServers: Boolean,
     panelFill: Color,
     cardStroke: Color,
     surfaceTop: Color,
@@ -679,15 +768,14 @@ private fun SettingsScreen(
     inkSecondary: Color,
     goldAccent: Color,
     onBack: () -> Unit,
-    onSelectLang: (AppLanguage) -> Unit,
-    onTestDownload: () -> Unit,
-    onRefreshPing: () -> Unit,
-    onTestServers: () -> Unit
+    onSelectLang: (AppLanguage) -> Unit
 ) {
     val context = LocalContext.current
+    var langExpanded by remember { mutableStateOf(false) }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 84.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Surface(
@@ -702,7 +790,7 @@ private fun SettingsScreen(
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        localize(prefs.language, "Settings", "تنظیمات", "ڕێکخستنەکان"),
+                        localize(prefs.language, "settings"),
                         color = inkPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp
@@ -710,6 +798,8 @@ private fun SettingsScreen(
                 }
             }
         }
+
+        // یک دکمه انتخاب زبان با باز شدن روانِ ۱۰ زبان
         item {
             Surface(
                 color = panelFill,
@@ -718,150 +808,76 @@ private fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Language, null, tint = goldAccent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            localize(prefs.language, "Language", "زبان", "زمان"),
-                            color = inkPrimary,
-                            fontWeight = FontWeight.SemiBold
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(surfaceTop)
+                            .clickable { langExpanded = !langExpanded }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Language, null, tint = goldAccent, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    localize(prefs.language, "language"),
+                                    color = inkPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    prefs.language.nativeLabel,
+                                    color = goldAccent,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (langExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = inkSecondary
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        LanguageChip("English", prefs.language == AppLanguage.EN, goldAccent, surfaceTop, inkPrimary, Modifier.weight(1f)) {
-                            onSelectLang(AppLanguage.EN)
-                        }
-                        LanguageChip("فارسی", prefs.language == AppLanguage.FA, goldAccent, surfaceTop, inkPrimary, Modifier.weight(1f)) {
-                            onSelectLang(AppLanguage.FA)
-                        }
-                        LanguageChip("کوردی سۆرانی", prefs.language == AppLanguage.CKB, goldAccent, surfaceTop, inkPrimary, Modifier.weight(1f)) {
-                            onSelectLang(AppLanguage.CKB)
-                        }
-                    }
-                }
-            }
-        }
 
-        // کارت ۱: سرعت دانلود
-        item {
-            Surface(
-                color = panelFill,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, cardStroke),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Download, null, tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                localize(prefs.language, "Download speed", "سرعت دانلود", "خێرایی داگرتن"),
-                                color = inkPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                downloadMbps?.let { String.format(Locale.US, "%.1f Mbps", it) }
-                                    ?: localize(prefs.language, "Not tested", "تست نشده", "تاقی نەکراوەتەوە"),
-                                color = goldAccent,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                    IconButton(onClick = onTestDownload, enabled = !isTestingSpeed) {
-                        if (isTestingSpeed) {
-                            CircularProgressIndicator(color = goldAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        } else {
-                            Icon(Icons.Default.Bolt, null, tint = goldAccent)
-                        }
-                    }
-                }
-            }
-        }
-
-        // کارت ۲: پینگ
-        item {
-            Surface(
-                color = panelFill,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, cardStroke),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.NetworkPing, null, tint = goldAccent, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                localize(prefs.language, "Ping", "پینگ", "پینگ"),
-                                color = inkPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                currentPingMs?.let { "${it} ms" } ?: "-- ms",
-                                color = Color(0xFF10B981),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                    IconButton(onClick = onRefreshPing, enabled = !isRefreshingPing) {
-                        if (isRefreshingPing) {
-                            CircularProgressIndicator(color = goldAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        } else {
-                            Icon(Icons.Default.Refresh, null, tint = goldAccent)
-                        }
-                    }
-                }
-            }
-        }
-
-        // کارت ۳: تست سرور
-        item {
-            Surface(
-                color = panelFill,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, cardStroke),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Bolt, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                localize(prefs.language, "Server test", "تست سرور", "تاقیکردنەوەی ڕاژەکار"),
-                                color = inkPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                serverTestSummary ?: localize(prefs.language, "Tap to test", "برای تست بزنید", "بۆ تاقیکردنەوە لێبدە"),
-                                color = inkSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                    IconButton(onClick = onTestServers, enabled = !isTestingServers) {
-                        if (isTestingServers) {
-                            CircularProgressIndicator(color = goldAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        } else {
-                            Icon(Icons.Default.Refresh, null, tint = goldAccent)
+                    AnimatedVisibility(
+                        visible = langExpanded,
+                        enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AppLanguage.entries.forEach { lang ->
+                                val selected = lang == prefs.language
+                                Surface(
+                                    color = if (selected) goldAccent.copy(alpha = 0.20f) else surfaceTop.copy(alpha = 0.75f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (selected) goldAccent else cardStroke.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onSelectLang(lang)
+                                            langExpanded = false
+                                        }
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = lang.nativeLabel,
+                                            color = if (selected) goldAccent else inkPrimary,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 13.sp
+                                        )
+                                        if (selected) {
+                                            Icon(Icons.Default.Check, null, tint = goldAccent, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -880,7 +896,7 @@ private fun SettingsScreen(
                         Icon(Icons.Default.SupportAgent, null, tint = goldAccent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            localize(prefs.language, "Support & Legal", "ارتباط و قوانین", "پشتگیری و یاسا"),
+                            localize(prefs.language, "support_legal"),
                             color = inkPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -911,7 +927,7 @@ private fun SettingsScreen(
                         Icon(Icons.Default.Policy, null, tint = Color(0xFF34D399))
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            localize(prefs.language, "Privacy Policy", "حریم خصوصی", "سیاسەتی تایبەتمەندی"),
+                            localize(prefs.language, "privacy"),
                             color = inkPrimary,
                             modifier = Modifier.weight(1f)
                         )
@@ -919,33 +935,6 @@ private fun SettingsScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LanguageChip(
-    label: String,
-    selected: Boolean,
-    goldAccent: Color,
-    surfaceTop: Color,
-    inkPrimary: Color,
-    modifier: Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        color = if (selected) goldAccent else surfaceTop,
-        shape = RoundedCornerShape(14.dp),
-        modifier = modifier.clickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp)) {
-            Text(
-                text = label,
-                color = if (selected) Color(0xFF1A1006) else inkPrimary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                maxLines = 1
-            )
         }
     }
 }
@@ -1004,7 +993,7 @@ private fun MainDashboard(
                     Column {
                         Text("MeriVpn", color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                         Text(
-                            localize(prefs.language, "Secure and stable connection", "اتصال امن و پایدار", "پەیوەندیی پارێزراو و جێگیر"),
+                            localize(prefs.language, "subtitle"),
                             color = inkSecondary,
                             fontSize = 11.sp
                         )
@@ -1043,9 +1032,9 @@ private fun MainDashboard(
 
             Text(
                 text = when (phase) {
-                    ConnPhase.IDLE -> localize(prefs.language, "Ready to connect", "آماده اتصال", "ئامادەی پەیوەستبوون")
-                    ConnPhase.CONNECTING -> localize(prefs.language, "Analyzing & rotating...", "در حال تحلیل و چرخش...", "لە کاتی شیکردنەوە و سووڕان...")
-                    ConnPhase.CONNECTED -> localize(prefs.language, "Connected", "متصل شد", "پەیوەست بوو")
+                    ConnPhase.IDLE -> localize(prefs.language, "ready")
+                    ConnPhase.CONNECTING -> localize(prefs.language, "connecting")
+                    ConnPhase.CONNECTED -> localize(prefs.language, "connected")
                 },
                 color = if (isConnected) Color.White else inkPrimary,
                 fontWeight = FontWeight.Medium,
@@ -1073,40 +1062,50 @@ private fun MainDashboard(
             }
         }
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        // دکمه روشن/خاموش هم‌اندازه وسط کرهٔ زمین
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 6.dp, bottom = 12.dp)
-                    .size(92.dp)
+                    .size(182.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onTogglePower),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(Modifier.fillMaxSize().scale(pulse)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scale(pulse)
+                ) {
                     drawCircle(
-                        color = statusColor.copy(alpha = if (isConnecting) 0.25f else 0.14f),
+                        color = statusColor.copy(alpha = if (isConnecting) 0.24f else 0.12f),
                         radius = size.minDimension / 2f
                     )
                     drawArc(
                         color = statusColor,
                         startAngle = arcStart,
-                        sweepAngle = if (isConnecting) 130f else 75f,
+                        sweepAngle = if (isConnecting) 140f else 85f,
                         useCenter = false,
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
                 Surface(
-                    color = Color(0xFF1A110A).copy(alpha = 0.90f),
+                    color = Color(0xFF1A110A).copy(alpha = if (isConnected) 0.48f else 0.66f),
                     shape = CircleShape,
-                    border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.85f)),
-                    modifier = Modifier.size(68.dp)
+                    border = BorderStroke(1.8.dp, statusColor.copy(alpha = 0.9f)),
+                    modifier = Modifier.size(132.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_meri_shield),
                             contentDescription = "Power",
-                            modifier = Modifier.size(46.dp).clip(CircleShape),
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
                     }
@@ -1126,7 +1125,7 @@ private fun MainDashboard(
                         Icon(Icons.Default.Schedule, null, tint = inkSecondary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            localize(prefs.language, "Connection time", "زمان اتصال", "کاتی پەیوەندی"),
+                            localize(prefs.language, "conn_time"),
                             color = inkSecondary,
                             fontSize = 12.sp
                         )
@@ -1166,13 +1165,13 @@ private fun MainDashboard(
                     }
                     Spacer(Modifier.height(22.dp))
                     Text(
-                        localize(prefs.language, "Active server", "سرور فعال", "ڕاژەکاری چالاک"),
+                        localize(prefs.language, "active_server"),
                         color = inkSecondary,
                         fontSize = 11.sp
                     )
                     Text(prefs.serverLabel, color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
-                        localize(prefs.language, "Server ID: ${prefs.serverCode}", "شناسه: ${prefs.serverCode}", "ناسنامەی ڕاژەکار: ${prefs.serverCode}"),
+                        "ID: ${prefs.serverCode}",
                         color = inkSecondary,
                         fontSize = 11.sp
                     )
