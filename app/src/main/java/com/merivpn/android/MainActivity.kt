@@ -9,10 +9,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.KeyframesSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -364,6 +366,32 @@ private suspend fun pingServers(list: List<VpnServer>): List<VpnServer> = withCo
     }.sortedBy { it.latencyMs ?: Int.MAX_VALUE }
 }
 
+private fun pulseKeyframes(phase: ConnPhase): KeyframesSpec<Float> = when (phase) {
+    ConnPhase.IDLE -> keyframes {
+        durationMillis = 2600
+        1.0f at 0
+        1.016f at 320 using FastOutSlowInEasing
+        1.0f at 760
+        1.0f at 2600
+    }
+    ConnPhase.CONNECTING -> keyframes {
+        durationMillis = 1500
+        1.0f at 0
+        1.036f at 160 using FastOutSlowInEasing
+        1.006f at 320
+        1.024f at 480 using FastOutSlowInEasing
+        1.0f at 740
+        1.0f at 1500
+    }
+    ConnPhase.CONNECTED -> keyframes {
+        durationMillis = 3200
+        1.0f at 0
+        1.012f at 450 using FastOutSlowInEasing
+        1.0f at 1100
+        1.0f at 3200
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -473,21 +501,21 @@ fun MeriVpnRoot() {
         ConnPhase.CONNECTED -> Color(0xFF10B981)
     }
 
-    val anim = rememberInfiniteTransition(label = "power_anim")
+    val anim = rememberInfiniteTransition(label = "pulse_anim")
     val pulse by anim.animateFloat(
-        initialValue = if (isConnecting) 0.95f else 1.0f,
-        targetValue = if (isConnecting) 1.12f else 1.04f,
+        initialValue = 1.0f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 750 else 1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = pulseKeyframes(phase),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "pulse"
+        label = "wrist_pulse"
     )
     val arcStart by anim.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 1100 else 3600, easing = LinearEasing),
+            animation = tween(if (isConnecting) 2200 else 5400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "arc"
@@ -1102,8 +1130,8 @@ private fun MainDashboard(
         ) {
             Box(
                 modifier = Modifier
-                    .offset(y = (-18).dp)
-                    .size(124.dp)
+                    .offset(y = (-48).dp)
+                    .size(114.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onTogglePower),
                 contentAlignment = Alignment.Center
@@ -1114,29 +1142,31 @@ private fun MainDashboard(
                         .scale(pulse)
                 ) {
                     drawCircle(
-                        color = statusColor.copy(alpha = if (isConnecting) 0.22f else 0.10f),
+                        color = statusColor.copy(alpha = if (isConnecting) 0.16f else 0.08f),
                         radius = size.minDimension / 2f
                     )
                     drawArc(
                         color = statusColor,
                         startAngle = arcStart,
-                        sweepAngle = if (isConnecting) 135f else 80f,
+                        sweepAngle = if (isConnecting) 120f else 72f,
                         useCenter = false,
-                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
                 Surface(
                     color = Color(0xFF1A110A).copy(alpha = if (isConnected) 0.45f else 0.62f),
                     shape = CircleShape,
                     border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.9f)),
-                    modifier = Modifier.size(92.dp)
+                    modifier = Modifier
+                        .size(86.dp)
+                        .scale(pulse)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_meri_shield),
                             contentDescription = "Power",
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(58.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
