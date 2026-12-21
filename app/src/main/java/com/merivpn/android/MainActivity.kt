@@ -27,6 +27,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,18 +52,22 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -145,11 +151,16 @@ private val SERVER_LIST = listOf(
     VpnServer("1109", "Finland", "🇫🇮", "9.9.9.9", 443)
 )
 
+private val DNS_OPTIONS = listOf("Cloudflare", "Quad9", "Google")
+
 private data class UserPrefs(
     val language: AppLanguage = AppLanguage.EN,
     val serverLabel: String = "Netherlands",
     val serverCode: String = "3081",
-    val flag: String = "🇳🇱"
+    val flag: String = "🇳🇱",
+    val killSwitch: Boolean = true,
+    val autoConnect: Boolean = false,
+    val dnsProvider: String = "Cloudflare"
 )
 
 private fun localize(lang: AppLanguage, key: String): String = when (key) {
@@ -332,7 +343,10 @@ private fun readPrefs(context: Context): UserPrefs {
         language = AppLanguage.from(code),
         serverLabel = sp.getString("server_name", "Netherlands") ?: "Netherlands",
         serverCode = sp.getString("server_id", "3081") ?: "3081",
-        flag = sp.getString("flag", "🇳🇱") ?: "🇳🇱"
+        flag = sp.getString("flag", "🇳🇱") ?: "🇳🇱",
+        killSwitch = sp.getBoolean("kill_switch", true),
+        autoConnect = sp.getBoolean("auto_connect", false),
+        dnsProvider = sp.getString("dns_provider", "Cloudflare") ?: "Cloudflare"
     )
 }
 
@@ -343,6 +357,9 @@ private fun writePrefs(context: Context, prefs: UserPrefs) {
         .putString("server_name", prefs.serverLabel)
         .putString("server_id", prefs.serverCode)
         .putString("flag", prefs.flag)
+        .putBoolean("kill_switch", prefs.killSwitch)
+        .putBoolean("auto_connect", prefs.autoConnect)
+        .putString("dns_provider", prefs.dnsProvider)
         .apply()
 }
 
@@ -415,12 +432,14 @@ fun MeriVpnRoot() {
     var phase by remember { mutableStateOf(ConnPhase.IDLE) }
     var countdownSec by rememberSaveable { mutableIntStateOf((CONNECT_LOCK_MS / 1000L).toInt()) }
     var activeSec by rememberSaveable { mutableIntStateOf(0) }
+    var autoConnectTriggered by rememberSaveable { mutableStateOf(false) }
 
     var notice by remember { mutableStateOf<String?>(null) }
     var globePlayer by remember { mutableStateOf<VideoView?>(null) }
 
     val isConnected = phase == ConnPhase.CONNECTED
     val isConnecting = phase == ConnPhase.CONNECTING
+    val activePingMs = servers.firstOrNull { it.id == prefs.serverCode }?.latencyMs
 
     fun refreshPings() {
         if (isRefreshing) return
@@ -436,6 +455,12 @@ fun MeriVpnRoot() {
         delay(1200L)
         showSplash = false
         servers = pingServers(SERVER_LIST)
+        if (prefs.autoConnect && !autoConnectTriggered && phase == ConnPhase.IDLE) {
+            autoConnectTriggered = true
+            activeSec = 0
+            countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
+            phase = ConnPhase.CONNECTING
+        }
     }
 
     LaunchedEffect(phase, globePlayer) {
@@ -596,6 +621,7 @@ fun MeriVpnRoot() {
                         phase = phase,
                         countdownSec = countdownSec,
                         activeSec = activeSec,
+                        activePingMs = activePingMs,
                         isRefreshing = isRefreshing,
                         cardFill = cardFill,
                         cardStroke = cardStroke,
@@ -608,6 +634,33 @@ fun MeriVpnRoot() {
                         onOpenSettings = { openSettings = true },
                         onRefresh = { refreshPings() },
                         onOpenServers = { showServerDialog = true },
+                        onSelectFastest = {
+                            scope.launch {
+                                isRefreshing = true
+                                val checked = pingServers(servers)
+                                servers = checked
+                                isRefreshing = false
+                                val best = checked.firstOrNull { it.latencyMs != null }
+                                if (best != null) {
+                                    saveChange {
+                                        it.copy(serverLabel = best.name, serverCode = best.id, flag = best.flag)
+                                    }
+                                } else {
+                                    notice = localize(prefs.language, "ping_updated")
+                                }
+                            }
+                        },
+                        onToggleKillSwitch = {
+                            saveChange { it.copy(killSwitch = !it.killSwitch) }
+                        },
+                        onToggleAutoConnect = {
+                            saveChange { it.copy(autoConnect = !it.autoConnect) }
+                        },
+                        onCycleDns = {
+                            val idx = DNS_OPTIONS.indexOf(prefs.dnsProvider)
+                            val nextDns = DNS_OPTIONS[(idx + 1) % DNS_OPTIONS.size]
+                            saveChange { it.copy(dnsProvider = nextDns) }
+                        },
                         onTogglePower = {
                             if (phase == ConnPhase.IDLE) {
                                 activeSec = 0
@@ -973,6 +1026,7 @@ private fun MainDashboard(
     phase: ConnPhase,
     countdownSec: Int,
     activeSec: Int,
+    activePingMs: Int?,
     isRefreshing: Boolean,
     cardFill: Color,
     cardStroke: Color,
@@ -985,6 +1039,10 @@ private fun MainDashboard(
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     onOpenServers: () -> Unit,
+    onSelectFastest: () -> Unit,
+    onToggleKillSwitch: () -> Unit,
+    onToggleAutoConnect: () -> Unit,
+    onCycleDns: () -> Unit,
     onTogglePower: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1170,6 +1228,131 @@ private fun MainDashboard(
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
+                    }
+                }
+            }
+        }
+
+        // نوار شبیه‌ساز جمع‌وجور (سرور، سریع‌ترین، پینگ، Kill Switch، Auto-Connect، DNS)
+        Surface(
+            color = cardFill,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, cardStroke),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier.clickable(onClick = onOpenServers)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(prefs.flag, fontSize = 13.sp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(prefs.serverLabel, color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            activePingMs?.let { "${it}ms" } ?: "--",
+                            color = Color(0xFF10B981),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, cardStroke),
+                    modifier = Modifier.clickable(onClick = onSelectFastest)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Bolt, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Fastest", color = inkPrimary, fontSize = 11.sp)
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF1A110A).copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, cardStroke.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.NetworkPing, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            activePingMs?.let { "${it} ms" } ?: "-- ms",
+                            color = inkSecondary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                Surface(
+                    color = if (prefs.killSwitch) goldAccent.copy(alpha = 0.20f) else Color(0xFF1A110A).copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, if (prefs.killSwitch) goldAccent else cardStroke),
+                    modifier = Modifier.clickable(onClick = onToggleKillSwitch)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Security, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Kill Switch", color = inkPrimary, fontSize = 10.sp)
+                    }
+                }
+
+                Surface(
+                    color = if (prefs.autoConnect) goldAccent.copy(alpha = 0.20f) else Color(0xFF1A110A).copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, if (prefs.autoConnect) goldAccent else cardStroke),
+                    modifier = Modifier.clickable(onClick = onToggleAutoConnect)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Sync, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Auto", color = inkPrimary, fontSize = 10.sp)
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, cardStroke),
+                    modifier = Modifier.clickable(onClick = onCycleDns)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Dns, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(prefs.dnsProvider, color = inkPrimary, fontSize = 10.sp)
                     }
                 }
             }
