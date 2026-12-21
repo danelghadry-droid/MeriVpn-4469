@@ -1,0 +1,46 @@
+{
+  "announcement": {
+    "active": true,
+    "title": "اطلاعیه MeriVpn",
+    "message": "امروز سرورهای پرسرعت جدید اضافه شد! برای اتصال وارد برنامه شوید."
+  },
+  "release": {
+    "versionCode": 1,
+    "versionName": "1.0.0",
+    "apkUrl": "https://github.com/danelghadry-droid/MeriVpn-4469/releases"
+  },
+  "servers": [
+    {
+      "id": "NL-AMS",
+      "country": "Netherlands",
+      "city": "Amsterdam",
+      "flag": "🇳🇱",
+      "host": "1.1.1.1",
+      "port": 443
+    },
+    {
+      "id": "DE-FRA",
+      "country": "Germany",
+      "city": "Frankfurt",
+      "flag": "🇩🇪",
+      "host": "8.8.8.8",
+      "port": 443
+    },
+    {
+      "id": "TR-IST",
+      "country": "Turkey",
+      "city": "Istanbul",
+      "flag": "🇹🇷",
+      "host": "1.0.0.1",
+      "port": 443
+    },
+    {
+      "id": "FI-HEL",
+      "country": "Finland",
+      "city": "Helsinki",
+      "flag": "🇫🇮",
+      "host": "9.9.9.9",
+      "port": 443
+    }
+  ]
+}
