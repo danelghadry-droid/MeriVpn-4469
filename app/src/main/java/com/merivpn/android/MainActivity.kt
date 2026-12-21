@@ -1,12 +1,19 @@
 package com.merivpn.android
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.KeyframesSpec
@@ -115,6 +122,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -548,6 +556,7 @@ fun MeriVpnRoot() {
     var countdownSec by rememberSaveable { mutableIntStateOf((CONNECT_LOCK_MS / 1000L).toInt()) }
     var activeSec by rememberSaveable { mutableIntStateOf(0) }
     var autoConnectTriggered by rememberSaveable { mutableStateOf(false) }
+    var pendingStartAfterPermissions by remember { mutableStateOf(false) }
 
     var notice by remember { mutableStateOf<String?>(null) }
     var globePlayer by remember { mutableStateOf<VideoView?>(null) }
@@ -555,6 +564,77 @@ fun MeriVpnRoot() {
     val isConnected = phase == ConnPhase.CONNECTED
     val isConnecting = phase == ConnPhase.CONNECTING
     val activePingMs = servers.firstOrNull { it.id == prefs.serverCode }?.latencyMs
+
+    fun startRealVpnService() {
+        val intent = Intent(context, MeriVpnService::class.java).apply {
+            action = MeriVpnService.ACTION_START
+            putExtra(
+                MeriVpnService.EXTRA_SERVER_LABEL,
+                "متصل به ${prefs.flag} ${prefs.serverCity} • ${prefs.serverCode}"
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    }
+
+    fun stopRealVpnService() {
+        val intent = Intent(context, MeriVpnService::class.java).apply {
+            action = MeriVpnService.ACTION_STOP
+        }
+        context.startService(intent)
+    }
+
+    fun beginConnectingFlow() {
+        startRealVpnService()
+        activeSec = 0
+        countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
+        phase = ConnPhase.CONNECTING
+    }
+
+    val vpnPrepareLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            beginConnectingFlow()
+        }
+    }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        if (pendingStartAfterPermissions) {
+            pendingStartAfterPermissions = false
+            val prepareIntent = VpnService.prepare(context)
+            if (prepareIntent != null) {
+                vpnPrepareLauncher.launch(prepareIntent)
+            } else {
+                beginConnectingFlow()
+            }
+        }
+    }
+
+    fun requestConnectWithPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pendingStartAfterPermissions = true
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        val prepareIntent = VpnService.prepare(context)
+        if (prepareIntent != null) {
+            vpnPrepareLauncher.launch(prepareIntent)
+        } else {
+            beginConnectingFlow()
+        }
+    }
 
     fun refreshPings(autoPickFastest: Boolean = false) {
         if (isRefreshing) return
@@ -637,9 +717,7 @@ fun MeriVpnRoot() {
 
         if (prefs.autoConnect && !autoConnectTriggered && phase == ConnPhase.IDLE) {
             autoConnectTriggered = true
-            activeSec = 0
-            countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
-            phase = ConnPhase.CONNECTING
+            requestConnectWithPermissions()
         }
     }
 
@@ -863,10 +941,9 @@ fun MeriVpnRoot() {
                         onTogglePower = {
                             showSupportPopover = false
                             if (phase == ConnPhase.IDLE) {
-                                activeSec = 0
-                                countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
-                                phase = ConnPhase.CONNECTING
+                                requestConnectWithPermissions()
                             } else {
+                                stopRealVpnService()
                                 globePlayer?.pause()
                                 globePlayer?.seekTo(1)
                                 activeSec = 0
