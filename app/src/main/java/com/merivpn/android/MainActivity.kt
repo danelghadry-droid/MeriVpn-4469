@@ -13,6 +13,7 @@ import androidx.compose.animation.core.KeyframesSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
@@ -89,6 +93,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -105,12 +111,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
+import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.sin
 
 private const val PREFS_NAME = "merivpn_prefs"
@@ -138,17 +149,41 @@ private enum class AppLanguage(val code: String, val nativeLabel: String, val is
 
 private data class VpnServer(
     val id: String,
-    val name: String,
+    val country: String,
+    val city: String,
     val flag: String,
     val host: String,
     val port: Int = 443,
     val latencyMs: Int? = null
 )
 
+// ۲۰ سرور از ۵ کشور (هر کشور ۴ شهر مجزا)
 private val SERVER_LIST = listOf(
-    VpnServer("3081", "Netherlands", "🇳🇱", "1.1.1.1", 443),
-    VpnServer("2042", "Germany", "🇩🇪", "8.8.8.8", 443),
-    VpnServer("1109", "Finland", "🇫🇮", "9.9.9.9", 443)
+    // ترکیه (4 شهر)
+    VpnServer("TR-IST", "Turkey", "Istanbul", "🇹🇷", "1.1.1.1", 443),
+    VpnServer("TR-ANK", "Turkey", "Ankara", "🇹🇷", "1.0.0.1", 443),
+    VpnServer("TR-IZM", "Turkey", "Izmir", "🇹🇷", "8.8.8.8", 443),
+    VpnServer("TR-ANT", "Turkey", "Antalya", "🇹🇷", "9.9.9.9", 443),
+    // آذربایجان (4 شهر)
+    VpnServer("AZ-AST", "Azerbaijan", "Astara", "🇦🇿", "1.1.1.1", 443),
+    VpnServer("AZ-BAK", "Azerbaijan", "Baku", "🇦🇿", "8.8.4.4", 443),
+    VpnServer("AZ-GAN", "Azerbaijan", "Ganja", "🇦🇿", "9.9.9.11", 443),
+    VpnServer("AZ-SUM", "Azerbaijan", "Sumqayit", "🇦🇿", "149.112.112.112", 443),
+    // هلند (4 شهر)
+    VpnServer("NL-AMS", "Netherlands", "Amsterdam", "🇳🇱", "1.1.1.1", 443),
+    VpnServer("NL-RTM", "Netherlands", "Rotterdam", "🇳🇱", "1.0.0.1", 443),
+    VpnServer("NL-HAG", "Netherlands", "The Hague", "🇳🇱", "9.9.9.9", 443),
+    VpnServer("NL-UTR", "Netherlands", "Utrecht", "🇳🇱", "8.8.8.8", 443),
+    // آلمان (4 شهر)
+    VpnServer("DE-FRA", "Germany", "Frankfurt", "🇩🇪", "8.8.8.8", 443),
+    VpnServer("DE-BER", "Germany", "Berlin", "🇩🇪", "8.8.4.4", 443),
+    VpnServer("DE-MUN", "Germany", "Munich", "🇩🇪", "1.1.1.1", 443),
+    VpnServer("DE-HAM", "Germany", "Hamburg", "🇩🇪", "9.9.9.9", 443),
+    // فنلاند (4 شهر)
+    VpnServer("FI-HEL", "Finland", "Helsinki", "🇫🇮", "9.9.9.9", 443),
+    VpnServer("FI-ESP", "Finland", "Espoo", "🇫🇮", "1.1.1.1", 443),
+    VpnServer("FI-TAM", "Finland", "Tampere", "🇫🇮", "8.8.8.8", 443),
+    VpnServer("FI-TUR", "Finland", "Turku", "🇫🇮", "149.112.112.112", 443)
 )
 
 private val DNS_OPTIONS = listOf("Cloudflare", "Quad9", "Google")
@@ -156,7 +191,8 @@ private val DNS_OPTIONS = listOf("Cloudflare", "Quad9", "Google")
 private data class UserPrefs(
     val language: AppLanguage = AppLanguage.EN,
     val serverLabel: String = "Netherlands",
-    val serverCode: String = "3081",
+    val serverCity: String = "Amsterdam",
+    val serverCode: String = "NL-AMS",
     val flag: String = "🇳🇱",
     val killSwitch: Boolean = true,
     val autoConnect: Boolean = false,
@@ -297,40 +333,52 @@ private fun localize(lang: AppLanguage, key: String): String = when (key) {
         AppLanguage.EN -> "Active server"
     }
     "server_list" -> when (lang) {
-        AppLanguage.FA -> "لیست سرورها"
-        AppLanguage.CKB -> "لیستی ڕاژەکارەکان"
-        AppLanguage.AR -> "قائمة الخوادم"
-        AppLanguage.FR -> "Liste des serveurs"
-        AppLanguage.DE -> "Serverliste"
-        AppLanguage.ES -> "Lista de servidores"
-        AppLanguage.TR -> "Sunucu listesi"
-        AppLanguage.RU -> "Список серверов"
-        AppLanguage.ZH -> "服务器列表"
-        AppLanguage.EN -> "Server list"
+        AppLanguage.FA -> "لیست ۲۰ سرور (۵ کشور)"
+        AppLanguage.CKB -> "لیستی ٢٠ ڕاژەکار (٥ وڵات)"
+        AppLanguage.AR -> "قائمة ٢٠ خادمًا (٥ دول)"
+        AppLanguage.FR -> "20 serveurs (5 pays)"
+        AppLanguage.DE -> "20 Server (5 Länder)"
+        AppLanguage.ES -> "20 servidores (5 países)"
+        AppLanguage.TR -> "20 Sunucu (5 Ülke)"
+        AppLanguage.RU -> "20 серверов (5 стран)"
+        AppLanguage.ZH -> "20个服务器（5个国家）"
+        AppLanguage.EN -> "20 Servers (5 Countries)"
     }
     "fastest_server" -> when (lang) {
-        AppLanguage.FA -> "سریع‌ترین سرور"
-        AppLanguage.CKB -> "خێراترین ڕاژەکار"
-        AppLanguage.AR -> "أسرع خادم"
-        AppLanguage.FR -> "Serveur le plus rapide"
-        AppLanguage.DE -> "Schnellster Server"
-        AppLanguage.ES -> "Servidor más rápido"
-        AppLanguage.TR -> "En hızlı sunucu"
-        AppLanguage.RU -> "Быстрейший сервер"
-        AppLanguage.ZH -> "最快服务器"
-        AppLanguage.EN -> "Fastest server"
+        AppLanguage.FA -> "انتخاب سریع‌ترین سرور"
+        AppLanguage.CKB -> "هەڵبژاردنی خێراترین ڕاژەکار"
+        AppLanguage.AR -> "اختيار أسرع خادم"
+        AppLanguage.FR -> "Choisir le plus rapide"
+        AppLanguage.DE -> "Schnellsten wählen"
+        AppLanguage.ES -> "Elegir el más rápido"
+        AppLanguage.TR -> "En hızlıyı seç"
+        AppLanguage.RU -> "Выбрать быстрейший"
+        AppLanguage.ZH -> "选择最快服务器"
+        AppLanguage.EN -> "Pick Fastest Server"
     }
     "ping_updated" -> when (lang) {
-        AppLanguage.FA -> "پینگ به‌روزرسانی شد."
-        AppLanguage.CKB -> "پینگ نوێکرایەوە."
-        AppLanguage.AR -> "تم تحديث البنغ."
-        AppLanguage.FR -> "Ping mis à jour."
-        AppLanguage.DE -> "Ping aktualisiert."
-        AppLanguage.ES -> "Ping actualizado."
-        AppLanguage.TR -> "Ping güncellendi."
-        AppLanguage.RU -> "Пинг обновлён."
-        AppLanguage.ZH -> "延迟已更新。"
-        AppLanguage.EN -> "Ping updated."
+        AppLanguage.FA -> "پینگ ۲۰ سرور به‌روزرسانی شد."
+        AppLanguage.CKB -> "پینگی ٢٠ ڕاژەکار نوێکرایەوە."
+        AppLanguage.AR -> "تم تحديث بنغ ٢٠ خادمًا."
+        AppLanguage.FR -> "Ping des 20 serveurs mis à jour."
+        AppLanguage.DE -> "Ping von 20 Servern aktualisiert."
+        AppLanguage.ES -> "Ping de 20 servidores actualizado."
+        AppLanguage.TR -> "20 sunucunun pingi güncellendi."
+        AppLanguage.RU -> "Пинг 20 серверов обновлён."
+        AppLanguage.ZH -> "已更新20个服务器延迟。"
+        AppLanguage.EN -> "20 server pings updated."
+    }
+    "speedometer" -> when (lang) {
+        AppLanguage.FA -> "تست سرعت کیلومتری"
+        AppLanguage.CKB -> "تاقیکردنەوەی خێرایی کیلۆمەتری"
+        AppLanguage.AR -> "اختبار السرعة"
+        AppLanguage.FR -> "Test de vitesse"
+        AppLanguage.DE -> "Geschwindigkeitstest"
+        AppLanguage.ES -> "Prueba de velocidad"
+        AppLanguage.TR -> "Hız testi"
+        AppLanguage.RU -> "Тест скорости"
+        AppLanguage.ZH -> "测速仪"
+        AppLanguage.EN -> "Speedometer Test"
     }
     else -> ""
 }
@@ -342,7 +390,8 @@ private fun readPrefs(context: Context): UserPrefs {
     return UserPrefs(
         language = AppLanguage.from(code),
         serverLabel = sp.getString("server_name", "Netherlands") ?: "Netherlands",
-        serverCode = sp.getString("server_id", "3081") ?: "3081",
+        serverCity = sp.getString("server_city", "Amsterdam") ?: "Amsterdam",
+        serverCode = sp.getString("server_id", "NL-AMS") ?: "NL-AMS",
         flag = sp.getString("flag", "🇳🇱") ?: "🇳🇱",
         killSwitch = sp.getBoolean("kill_switch", true),
         autoConnect = sp.getBoolean("auto_connect", false),
@@ -355,6 +404,7 @@ private fun writePrefs(context: Context, prefs: UserPrefs) {
         .putString("lang_code", prefs.language.code)
         .putBoolean("is_persian", prefs.language == AppLanguage.FA)
         .putString("server_name", prefs.serverLabel)
+        .putString("server_city", prefs.serverCity)
         .putString("server_id", prefs.serverCode)
         .putString("flag", prefs.flag)
         .putBoolean("kill_switch", prefs.killSwitch)
@@ -372,15 +422,38 @@ private fun formatClock(totalSeconds: Int): String {
 
 private suspend fun pingServers(list: List<VpnServer>): List<VpnServer> = withContext(Dispatchers.IO) {
     list.map { srv ->
-        val start = System.currentTimeMillis()
-        val ms = runCatching {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(srv.host, srv.port), 1500)
-                (System.currentTimeMillis() - start).toInt()
+        async {
+            val start = System.currentTimeMillis()
+            val ms = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(srv.host, srv.port), 1200)
+                    (System.currentTimeMillis() - start).toInt()
+                }
+            }.getOrNull()
+            srv.copy(latencyMs = ms)
+        }
+    }.awaitAll().sortedBy { it.latencyMs ?: Int.MAX_VALUE }
+}
+
+private suspend fun measureDownloadMbps(onProgress: (Float) -> Unit): Float = withContext(Dispatchers.IO) {
+    val start = System.currentTimeMillis()
+    val bytes = runCatching {
+        URL("https://speed.cloudflare.com/__down?bytes=1048576").openStream().use { input ->
+            val buf = ByteArray(16_384)
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                total += read
+                val elapsed = ((System.currentTimeMillis() - start).coerceAtLeast(1L)) / 1000f
+                val liveMbps = (total * 8f) / (elapsed * 1_000_000f)
+                withContext(Dispatchers.Main) { onProgress(liveMbps.coerceIn(0f, 120f)) }
             }
-        }.getOrNull()
-        srv.copy(latencyMs = ms)
-    }.sortedBy { it.latencyMs ?: Int.MAX_VALUE }
+            total
+        }
+    }.getOrDefault(0)
+    val elapsedSec = ((System.currentTimeMillis() - start).coerceAtLeast(1L)) / 1000f
+    if (bytes <= 0) 0f else ((bytes * 8f) / (elapsedSec * 1_000_000f)).coerceIn(0f, 120f)
 }
 
 private fun pulseKeyframes(phase: ConnPhase): KeyframesSpec<Float> = when (phase) {
@@ -394,9 +467,9 @@ private fun pulseKeyframes(phase: ConnPhase): KeyframesSpec<Float> = when (phase
     ConnPhase.CONNECTING -> keyframes {
         durationMillis = 1500
         1.0f at 0
-        1.036f at 160 using FastOutSlowInEasing
+        1.032f at 160 using FastOutSlowInEasing
         1.006f at 320
-        1.024f at 480 using FastOutSlowInEasing
+        1.022f at 480 using FastOutSlowInEasing
         1.0f at 740
         1.0f at 1500
     }
@@ -426,6 +499,10 @@ fun MeriVpnRoot() {
     var isRefreshing by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
 
+    var showSpeedometer by remember { mutableStateOf(false) }
+    var isTestingSpeed by remember { mutableStateOf(false) }
+    var liveSpeedMbps by remember { mutableStateOf(0f) }
+
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var openSettings by rememberSaveable { mutableStateOf(false) }
 
@@ -441,13 +518,42 @@ fun MeriVpnRoot() {
     val isConnecting = phase == ConnPhase.CONNECTING
     val activePingMs = servers.firstOrNull { it.id == prefs.serverCode }?.latencyMs
 
-    fun refreshPings() {
+    fun refreshPings(autoPickFastest: Boolean = false) {
         if (isRefreshing) return
         scope.launch {
             isRefreshing = true
-            servers = pingServers(servers)
+            val checked = pingServers(servers)
+            servers = checked
             isRefreshing = false
+            if (autoPickFastest) {
+                val best = checked.firstOrNull { it.latencyMs != null }
+                if (best != null) {
+                    val updated = prefs.copy(
+                        serverLabel = best.country,
+                        serverCity = best.city,
+                        serverCode = best.id,
+                        flag = best.flag
+                    )
+                    writePrefs(context, updated)
+                    prefs = updated
+                    notice = "${best.flag} ${best.city} (${best.latencyMs}ms)"
+                    return@launch
+                }
+            }
             notice = localize(prefs.language, "ping_updated")
+        }
+    }
+
+    fun startSpeedTest() {
+        if (isTestingSpeed) return
+        scope.launch {
+            isTestingSpeed = true
+            liveSpeedMbps = 0f
+            val finalSpeed = measureDownloadMbps { current ->
+                liveSpeedMbps = current
+            }
+            liveSpeedMbps = finalSpeed
+            isTestingSpeed = false
         }
     }
 
@@ -622,6 +728,7 @@ fun MeriVpnRoot() {
                         countdownSec = countdownSec,
                         activeSec = activeSec,
                         activePingMs = activePingMs,
+                        liveSpeedMbps = liveSpeedMbps,
                         isRefreshing = isRefreshing,
                         cardFill = cardFill,
                         cardStroke = cardStroke,
@@ -632,34 +739,18 @@ fun MeriVpnRoot() {
                         pulse = pulse,
                         arcStart = arcStart,
                         onOpenSettings = { openSettings = true },
-                        onRefresh = { refreshPings() },
+                        onRefresh = { refreshPings(autoPickFastest = false) },
                         onOpenServers = { showServerDialog = true },
-                        onSelectFastest = {
-                            scope.launch {
-                                isRefreshing = true
-                                val checked = pingServers(servers)
-                                servers = checked
-                                isRefreshing = false
-                                val best = checked.firstOrNull { it.latencyMs != null }
-                                if (best != null) {
-                                    saveChange {
-                                        it.copy(serverLabel = best.name, serverCode = best.id, flag = best.flag)
-                                    }
-                                } else {
-                                    notice = localize(prefs.language, "ping_updated")
-                                }
-                            }
-                        },
-                        onToggleKillSwitch = {
-                            saveChange { it.copy(killSwitch = !it.killSwitch) }
-                        },
-                        onToggleAutoConnect = {
-                            saveChange { it.copy(autoConnect = !it.autoConnect) }
-                        },
+                        onSelectFastest = { refreshPings(autoPickFastest = true) },
+                        onToggleKillSwitch = { saveChange { it.copy(killSwitch = !it.killSwitch) } },
+                        onToggleAutoConnect = { saveChange { it.copy(autoConnect = !it.autoConnect) } },
                         onCycleDns = {
                             val idx = DNS_OPTIONS.indexOf(prefs.dnsProvider)
-                            val nextDns = DNS_OPTIONS[(idx + 1) % DNS_OPTIONS.size]
-                            saveChange { it.copy(dnsProvider = nextDns) }
+                            saveChange { it.copy(dnsProvider = DNS_OPTIONS[(idx + 1) % DNS_OPTIONS.size]) }
+                        },
+                        onOpenSpeedometer = {
+                            showSpeedometer = true
+                            startSpeedTest()
                         },
                         onTogglePower = {
                             if (phase == ConnPhase.IDLE) {
@@ -674,6 +765,21 @@ fun MeriVpnRoot() {
                                 phase = ConnPhase.IDLE
                             }
                         }
+                    )
+                }
+
+                if (showSpeedometer) {
+                    SpeedometerDialog(
+                        title = localize(prefs.language, "speedometer"),
+                        speedMbps = liveSpeedMbps,
+                        isTesting = isTestingSpeed,
+                        panelFill = panelFill,
+                        cardStroke = cardStroke,
+                        goldAccent = goldAccent,
+                        inkPrimary = inkPrimary,
+                        inkSecondary = inkSecondary,
+                        onClose = { showSpeedometer = false },
+                        onRestart = { startSpeedTest() }
                     )
                 }
 
@@ -704,9 +810,9 @@ fun MeriVpnRoot() {
                                         localize(prefs.language, "server_list"),
                                         color = inkPrimary,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 18.sp
+                                        fontSize = 17.sp
                                     )
-                                    IconButton(onClick = { refreshPings() }, enabled = !isRefreshing) {
+                                    IconButton(onClick = { refreshPings(autoPickFastest = false) }, enabled = !isRefreshing) {
                                         if (isRefreshing) {
                                             CircularProgressIndicator(color = goldAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                         } else {
@@ -717,13 +823,8 @@ fun MeriVpnRoot() {
 
                                 Button(
                                     onClick = {
-                                        val best = servers.minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
-                                        if (best != null) {
-                                            saveChange {
-                                                it.copy(serverLabel = best.name, serverCode = best.id, flag = best.flag)
-                                            }
-                                            showServerDialog = false
-                                        }
+                                        refreshPings(autoPickFastest = true)
+                                        showServerDialog = false
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = goldAccent, contentColor = Color(0xFF1A1006)),
                                     modifier = Modifier.fillMaxWidth()
@@ -733,45 +834,55 @@ fun MeriVpnRoot() {
                                     Text(localize(prefs.language, "fastest_server"), fontWeight = FontWeight.Bold)
                                 }
 
-                                servers.forEach { srv ->
-                                    val selected = srv.id == prefs.serverCode
-                                    Surface(
-                                        color = if (selected) goldAccent.copy(alpha = 0.16f) else cardFill,
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, if (selected) goldAccent else cardStroke),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                saveChange {
-                                                    it.copy(serverLabel = srv.name, serverCode = srv.id, flag = srv.flag)
+                                LazyColumn(
+                                    modifier = Modifier.height(360.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(servers, key = { it.id }) { srv ->
+                                        val selected = srv.id == prefs.serverCode
+                                        Surface(
+                                            color = if (selected) goldAccent.copy(alpha = 0.16f) else cardFill,
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(1.dp, if (selected) goldAccent else cardStroke),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    saveChange {
+                                                        it.copy(
+                                                            serverLabel = srv.country,
+                                                            serverCity = srv.city,
+                                                            serverCode = srv.id,
+                                                            flag = srv.flag
+                                                        )
+                                                    }
+                                                    showServerDialog = false
                                                 }
-                                                showServerDialog = false
-                                            }
-                                    ) {
-                                        Row(
-                                            Modifier.padding(12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(srv.flag, fontSize = 20.sp)
-                                                Spacer(Modifier.width(10.dp))
-                                                Column {
-                                                    Text(srv.name, color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                                    Text("ID: ${srv.id}", color = inkSecondary, fontSize = 11.sp)
+                                            Row(
+                                                Modifier.padding(12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(srv.flag, fontSize = 20.sp)
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Column {
+                                                        Text("${srv.city} • ${srv.country}", color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                        Text(srv.id, color = inkSecondary, fontSize = 11.sp)
+                                                    }
                                                 }
+                                                Text(
+                                                    text = srv.latencyMs?.let { "${it}ms" } ?: "N/A",
+                                                    color = when {
+                                                        srv.latencyMs == null -> inkSecondary
+                                                        srv.latencyMs < 150 -> Color(0xFF10B981)
+                                                        else -> Color(0xFFF59E0B)
+                                                    },
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp
+                                                )
                                             }
-                                            Text(
-                                                text = srv.latencyMs?.let { "${it}ms" } ?: "N/A",
-                                                color = when {
-                                                    srv.latencyMs == null -> inkSecondary
-                                                    srv.latencyMs < 150 -> Color(0xFF10B981)
-                                                    else -> Color(0xFFF59E0B)
-                                                },
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp
-                                            )
                                         }
                                     }
                                 }
@@ -795,6 +906,134 @@ fun MeriVpnRoot() {
                             Spacer(Modifier.width(8.dp))
                             Text(notice.orEmpty(), color = inkPrimary, fontSize = 13.sp)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedometerDialog(
+    title: String,
+    speedMbps: Float,
+    isTesting: Boolean,
+    panelFill: Color,
+    cardStroke: Color,
+    goldAccent: Color,
+    inkPrimary: Color,
+    inkSecondary: Color,
+    onClose: () -> Unit,
+    onRestart: () -> Unit
+) {
+    val clamped = speedMbps.coerceIn(0f, 120f)
+    val animatedSpeed by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        label = "speed_needle"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = panelFill,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(title, color = inkPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Default.Close, null, tint = inkSecondary)
+                    }
+                }
+
+                Box(modifier = Modifier.size(180.dp), contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 14.dp.toPx()
+                        val pad = stroke / 2f + 6.dp.toPx()
+                        val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+                        val startAngle = 145f
+                        val sweepTotal = 250f
+
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.12f),
+                            startAngle = startAngle,
+                            sweepAngle = sweepTotal,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            brush = Brush.sweepGradient(listOf(goldAccent, Color(0xFF10B981))),
+                            startAngle = startAngle,
+                            sweepAngle = (animatedSpeed / 120f) * sweepTotal,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+
+                        val angleRad = Math.toRadians((startAngle + (animatedSpeed / 120f) * sweepTotal).toDouble())
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val needleLen = size.minDimension * 0.34f
+                        drawLine(
+                            color = goldAccent,
+                            start = center,
+                            end = Offset(
+                                center.x + (cos(angleRad) * needleLen).toFloat(),
+                                center.y + (sin(angleRad) * needleLen).toFloat()
+                            ),
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(color = inkPrimary, radius = 6.dp.toPx(), center = center)
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.offset(y = 38.dp)
+                    ) {
+                        Text(
+                            String.format(Locale.US, "%.1f", animatedSpeed),
+                            color = Color(0xFF10B981),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp
+                        )
+                        Text("Mbps", color = inkSecondary, fontSize = 11.sp)
+                    }
+                }
+
+                Button(
+                    onClick = onRestart,
+                    enabled = !isTesting,
+                    colors = ButtonDefaults.buttonColors(containerColor = goldAccent, contentColor = Color(0xFF1A1006)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isTesting) {
+                        CircularProgressIndicator(color = Color(0xFF1A1006), strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(Icons.Default.Speed, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Re-test", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1027,6 +1266,7 @@ private fun MainDashboard(
     countdownSec: Int,
     activeSec: Int,
     activePingMs: Int?,
+    liveSpeedMbps: Float,
     isRefreshing: Boolean,
     cardFill: Color,
     cardStroke: Color,
@@ -1043,6 +1283,7 @@ private fun MainDashboard(
     onToggleKillSwitch: () -> Unit,
     onToggleAutoConnect: () -> Unit,
     onCycleDns: () -> Unit,
+    onOpenSpeedometer: () -> Unit,
     onTogglePower: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1188,7 +1429,7 @@ private fun MainDashboard(
         ) {
             Box(
                 modifier = Modifier
-                    .offset(y = (-48).dp)
+                    .offset(y = (-28).dp)
                     .size(114.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onTogglePower),
@@ -1233,7 +1474,7 @@ private fun MainDashboard(
             }
         }
 
-        // نوار شبیه‌ساز جمع‌وجور (سرور، سریع‌ترین، پینگ، Kill Switch، Auto-Connect، DNS)
+        // نوار ابزار شبیه‌ساز: ۲۰ سرور، سریع‌ترین، پینگ، تست سرعت کیلومتری، Kill Switch، Auto، DNS
         Surface(
             color = cardFill,
             shape = RoundedCornerShape(16.dp),
@@ -1261,7 +1502,7 @@ private fun MainDashboard(
                     ) {
                         Text(prefs.flag, fontSize = 13.sp)
                         Spacer(Modifier.width(5.dp))
-                        Text(prefs.serverLabel, color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(prefs.serverCity, color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(4.dp))
                         Text(
                             activePingMs?.let { "${it}ms" } ?: "--",
@@ -1285,6 +1526,27 @@ private fun MainDashboard(
                         Icon(Icons.Default.Bolt, null, tint = goldAccent, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Fastest", color = inkPrimary, fontSize = 11.sp)
+                    }
+                }
+
+                Surface(
+                    color = goldAccent.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier.clickable(onClick = onOpenSpeedometer)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Speed, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (liveSpeedMbps > 0f) String.format(Locale.US, "%.1f Mbps", liveSpeedMbps) else "Speedometer",
+                            color = inkPrimary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
 
@@ -1447,10 +1709,11 @@ private fun MainDashboard(
                         fontSize = 11.sp
                     )
                     Text(
-                        prefs.serverLabel,
+                        "${prefs.serverCity} • ${prefs.serverLabel}",
                         color = inkPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                        fontSize = 14.sp,
+                        maxLines = 1
                     )
                     Text(
                         "ID: ${prefs.serverCode}",
