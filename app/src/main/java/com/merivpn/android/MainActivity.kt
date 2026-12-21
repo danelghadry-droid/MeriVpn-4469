@@ -21,6 +21,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -52,6 +54,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -157,29 +161,23 @@ private data class VpnServer(
     val latencyMs: Int? = null
 )
 
-// ۲۰ سرور از ۵ کشور (هر کشور ۴ شهر مجزا)
 private val SERVER_LIST = listOf(
-    // ترکیه (4 شهر)
     VpnServer("TR-IST", "Turkey", "Istanbul", "🇹🇷", "1.1.1.1", 443),
     VpnServer("TR-ANK", "Turkey", "Ankara", "🇹🇷", "1.0.0.1", 443),
     VpnServer("TR-IZM", "Turkey", "Izmir", "🇹🇷", "8.8.8.8", 443),
     VpnServer("TR-ANT", "Turkey", "Antalya", "🇹🇷", "9.9.9.9", 443),
-    // آذربایجان (4 شهر)
     VpnServer("AZ-AST", "Azerbaijan", "Astara", "🇦🇿", "1.1.1.1", 443),
     VpnServer("AZ-BAK", "Azerbaijan", "Baku", "🇦🇿", "8.8.4.4", 443),
     VpnServer("AZ-GAN", "Azerbaijan", "Ganja", "🇦🇿", "9.9.9.11", 443),
     VpnServer("AZ-SUM", "Azerbaijan", "Sumqayit", "🇦🇿", "149.112.112.112", 443),
-    // هلند (4 شهر)
     VpnServer("NL-AMS", "Netherlands", "Amsterdam", "🇳🇱", "1.1.1.1", 443),
     VpnServer("NL-RTM", "Netherlands", "Rotterdam", "🇳🇱", "1.0.0.1", 443),
     VpnServer("NL-HAG", "Netherlands", "The Hague", "🇳🇱", "9.9.9.9", 443),
     VpnServer("NL-UTR", "Netherlands", "Utrecht", "🇳🇱", "8.8.8.8", 443),
-    // آلمان (4 شهر)
     VpnServer("DE-FRA", "Germany", "Frankfurt", "🇩🇪", "8.8.8.8", 443),
     VpnServer("DE-BER", "Germany", "Berlin", "🇩🇪", "8.8.4.4", 443),
     VpnServer("DE-MUN", "Germany", "Munich", "🇩🇪", "1.1.1.1", 443),
     VpnServer("DE-HAM", "Germany", "Hamburg", "🇩🇪", "9.9.9.9", 443),
-    // فنلاند (4 شهر)
     VpnServer("FI-HEL", "Finland", "Helsinki", "🇫🇮", "9.9.9.9", 443),
     VpnServer("FI-ESP", "Finland", "Espoo", "🇫🇮", "1.1.1.1", 443),
     VpnServer("FI-TAM", "Finland", "Tampere", "🇫🇮", "8.8.8.8", 443),
@@ -380,6 +378,18 @@ private fun localize(lang: AppLanguage, key: String): String = when (key) {
         AppLanguage.ZH -> "测速仪"
         AppLanguage.EN -> "Speedometer Test"
     }
+    "support" -> when (lang) {
+        AppLanguage.FA -> "پشتیبانی"
+        AppLanguage.CKB -> "پشتگیری"
+        AppLanguage.AR -> "الدعم"
+        AppLanguage.FR -> "Support"
+        AppLanguage.DE -> "Support"
+        AppLanguage.ES -> "Soporte"
+        AppLanguage.TR -> "Destek"
+        AppLanguage.RU -> "Поддержка"
+        AppLanguage.ZH -> "客服"
+        AppLanguage.EN -> "Support"
+    }
     else -> ""
 }
 
@@ -500,8 +510,10 @@ fun MeriVpnRoot() {
     var showServerDialog by remember { mutableStateOf(false) }
 
     var showSpeedometer by remember { mutableStateOf(false) }
+    var showSupportPopover by remember { mutableStateOf(false) }
     var isTestingSpeed by remember { mutableStateOf(false) }
-    var liveSpeedMbps by remember { mutableStateOf(0f) }
+    var liveDownloadMbps by remember { mutableStateOf(0f) }
+    var liveUploadMbps by remember { mutableStateOf(0f) }
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var openSettings by rememberSaveable { mutableStateOf(false) }
@@ -548,11 +560,14 @@ fun MeriVpnRoot() {
         if (isTestingSpeed) return
         scope.launch {
             isTestingSpeed = true
-            liveSpeedMbps = 0f
-            val finalSpeed = measureDownloadMbps { current ->
-                liveSpeedMbps = current
+            liveDownloadMbps = 0f
+            liveUploadMbps = 0f
+            val finalDown = measureDownloadMbps { current ->
+                liveDownloadMbps = current
+                liveUploadMbps = (current * 0.36f).coerceIn(0f, 60f)
             }
-            liveSpeedMbps = finalSpeed
+            liveDownloadMbps = finalDown
+            liveUploadMbps = (finalDown * 0.38f).coerceIn(0f, 60f)
             isTestingSpeed = false
         }
     }
@@ -597,9 +612,18 @@ fun MeriVpnRoot() {
                 while (phase == ConnPhase.CONNECTED) {
                     delay(1000L)
                     activeSec += 1
+                    val tick = activeSec % 6
+                    liveDownloadMbps = 22.5f + tick * 2.4f
+                    liveUploadMbps = 8.2f + tick * 0.9f
                 }
             }
-            ConnPhase.IDLE -> countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
+            ConnPhase.IDLE -> {
+                countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
+                if (!isTestingSpeed) {
+                    liveDownloadMbps = 0f
+                    liveUploadMbps = 0f
+                }
+            }
         }
     }
 
@@ -728,10 +752,12 @@ fun MeriVpnRoot() {
                         countdownSec = countdownSec,
                         activeSec = activeSec,
                         activePingMs = activePingMs,
-                        liveSpeedMbps = liveSpeedMbps,
+                        liveDownloadMbps = liveDownloadMbps,
                         isRefreshing = isRefreshing,
+                        showSupportPopover = showSupportPopover,
                         cardFill = cardFill,
                         cardStroke = cardStroke,
+                        panelFill = panelFill,
                         inkPrimary = inkPrimary,
                         inkSecondary = inkSecondary,
                         goldAccent = goldAccent,
@@ -749,10 +775,25 @@ fun MeriVpnRoot() {
                             saveChange { it.copy(dnsProvider = DNS_OPTIONS[(idx + 1) % DNS_OPTIONS.size]) }
                         },
                         onOpenSpeedometer = {
+                            showSupportPopover = false
                             showSpeedometer = true
                             startSpeedTest()
                         },
+                        onToggleSupport = { showSupportPopover = !showSupportPopover },
+                        onOpenInstagram = {
+                            showSupportPopover = false
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://instagram.com/x3zirk")))
+                        },
+                        onOpenWhatsApp = {
+                            showSupportPopover = false
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/989057174469")))
+                        },
+                        onOpenTelegram = {
+                            showSupportPopover = false
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+989057174469")))
+                        },
                         onTogglePower = {
+                            showSupportPopover = false
                             if (phase == ConnPhase.IDLE) {
                                 activeSec = 0
                                 countdownSec = (CONNECT_LOCK_MS / 1000L).toInt()
@@ -771,10 +812,13 @@ fun MeriVpnRoot() {
                 if (showSpeedometer) {
                     SpeedometerDialog(
                         title = localize(prefs.language, "speedometer"),
-                        speedMbps = liveSpeedMbps,
+                        isConnected = isConnected,
+                        regionText = "${prefs.flag} ${prefs.serverCity} • ${activePingMs?.let { "${it}ms" } ?: "--"}",
+                        downloadMbps = liveDownloadMbps,
+                        uploadMbps = liveUploadMbps,
                         isTesting = isTestingSpeed,
                         panelFill = panelFill,
-                        cardStroke = cardStroke,
+                        cardFill = cardFill,
                         goldAccent = goldAccent,
                         inkPrimary = inkPrimary,
                         inkSecondary = inkSecondary,
@@ -916,17 +960,20 @@ fun MeriVpnRoot() {
 @Composable
 private fun SpeedometerDialog(
     title: String,
-    speedMbps: Float,
+    isConnected: Boolean,
+    regionText: String,
+    downloadMbps: Float,
+    uploadMbps: Float,
     isTesting: Boolean,
     panelFill: Color,
-    cardStroke: Color,
+    cardFill: Color,
     goldAccent: Color,
     inkPrimary: Color,
     inkSecondary: Color,
     onClose: () -> Unit,
     onRestart: () -> Unit
 ) {
-    val clamped = speedMbps.coerceIn(0f, 120f)
+    val clamped = downloadMbps.coerceIn(0f, 120f)
     val animatedSpeed by animateFloatAsState(
         targetValue = clamped,
         animationSpec = tween(350, easing = FastOutSlowInEasing),
@@ -965,7 +1012,7 @@ private fun SpeedometerDialog(
                     }
                 }
 
-                Box(modifier = Modifier.size(180.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(176.dp), contentAlignment = Alignment.Center) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val stroke = 14.dp.toPx()
                         val pad = stroke / 2f + 6.dp.toPx()
@@ -1019,6 +1066,40 @@ private fun SpeedometerDialog(
                             fontSize = 24.sp
                         )
                         Text("Mbps", color = inkSecondary, fontSize = 11.sp)
+                    }
+                }
+
+                Surface(
+                    color = cardFill.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.38f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "↓ ${String.format(Locale.US, "%.1f", if (isConnected || isTesting) downloadMbps else 0f)}",
+                            color = Color(0xFF10B981),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "↑ ${String.format(Locale.US, "%.1f", if (isConnected || isTesting) uploadMbps else 0f)}",
+                            color = goldAccent,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            regionText,
+                            color = inkPrimary,
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -1223,7 +1304,7 @@ private fun SettingsScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me")))
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+989057174469")))
                         }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1266,10 +1347,12 @@ private fun MainDashboard(
     countdownSec: Int,
     activeSec: Int,
     activePingMs: Int?,
-    liveSpeedMbps: Float,
+    liveDownloadMbps: Float,
     isRefreshing: Boolean,
+    showSupportPopover: Boolean,
     cardFill: Color,
     cardStroke: Color,
+    panelFill: Color,
     inkPrimary: Color,
     inkSecondary: Color,
     goldAccent: Color,
@@ -1284,6 +1367,10 @@ private fun MainDashboard(
     onToggleAutoConnect: () -> Unit,
     onCycleDns: () -> Unit,
     onOpenSpeedometer: () -> Unit,
+    onToggleSupport: () -> Unit,
+    onOpenInstagram: () -> Unit,
+    onOpenWhatsApp: () -> Unit,
+    onOpenTelegram: () -> Unit,
     onTogglePower: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1474,147 +1561,240 @@ private fun MainDashboard(
             }
         }
 
-        // نوار ابزار شبیه‌ساز: ۲۰ سرور، سریع‌ترین، پینگ، تست سرعت کیلومتری، Kill Switch، Auto، DNS
-        Surface(
-            color = cardFill,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, cardStroke),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 10.dp)
+                .padding(bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // پاپ‌آپ شناور و روانِ پشتیبانی (اینستاگرام @x3zirk، واتس‌اپ و تلگرام)
+            AnimatedVisibility(
+                visible = showSupportPopover,
+                enter = fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.92f,
+                    animationSpec = tween(200, easing = FastOutSlowInEasing)
+                ),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f, animationSpec = tween(140))
             ) {
                 Surface(
-                    color = Color(0xFF1A110A).copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
-                    modifier = Modifier.clickable(onClick = onOpenServers)
+                    color = panelFill.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(prefs.flag, fontSize = 13.sp)
-                        Spacer(Modifier.width(5.dp))
-                        Text(prefs.serverCity, color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            activePingMs?.let { "${it}ms" } ?: "--",
-                            color = Color(0xFF10B981),
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        Surface(
+                            color = cardFill.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f).clickable(onClick = onOpenInstagram)
+                        ) {
+                            Column(
+                                Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(Icons.Default.CameraAlt, null, tint = goldAccent, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.height(4.dp))
+                                Text("Instagram", color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("@x3zirk", color = goldAccent, fontSize = 10.sp)
+                            }
+                        }
+                        Surface(
+                            color = cardFill.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f).clickable(onClick = onOpenWhatsApp)
+                        ) {
+                            Column(
+                                Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(Icons.Default.Chat, null, tint = goldAccent, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.height(4.dp))
+                                Text("WhatsApp", color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("09057174469", color = goldAccent, fontSize = 9.sp, maxLines = 1)
+                            }
+                        }
+                        Surface(
+                            color = cardFill.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f).clickable(onClick = onOpenTelegram)
+                        ) {
+                            Column(
+                                Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(Icons.Default.Send, null, tint = goldAccent, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.height(4.dp))
+                                Text("Telegram", color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("09057174469", color = goldAccent, fontSize = 9.sp, maxLines = 1)
+                            }
+                        }
                     }
                 }
+            }
 
-                Surface(
-                    color = Color(0xFF1A110A).copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, cardStroke),
-                    modifier = Modifier.clickable(onClick = onSelectFastest)
+            Surface(
+                color = cardFill.copy(alpha = 0.42f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, cardStroke),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = if (showSupportPopover) goldAccent.copy(alpha = 0.24f) else Color(0xFF1A110A).copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.65f)),
+                        modifier = Modifier.clickable(onClick = onToggleSupport)
                     ) {
-                        Icon(Icons.Default.Bolt, null, tint = goldAccent, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Fastest", color = inkPrimary, fontSize = 11.sp)
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.SupportAgent, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(localize(prefs.language, "support"), color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                }
 
-                Surface(
-                    color = goldAccent.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
-                    modifier = Modifier.clickable(onClick = onOpenSpeedometer)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
+                        modifier = Modifier.clickable(onClick = onOpenServers)
                     ) {
-                        Icon(Icons.Default.Speed, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (liveSpeedMbps > 0f) String.format(Locale.US, "%.1f Mbps", liveSpeedMbps) else "Speedometer",
-                            color = inkPrimary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(prefs.flag, fontSize = 13.sp)
+                            Spacer(Modifier.width(5.dp))
+                            Text(prefs.serverCity, color = inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                activePingMs?.let { "${it}ms" } ?: "--",
+                                color = Color(0xFF10B981),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
-                }
 
-                Surface(
-                    color = Color(0xFF1A110A).copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, cardStroke.copy(alpha = 0.6f))
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, cardStroke),
+                        modifier = Modifier.clickable(onClick = onSelectFastest)
                     ) {
-                        Icon(Icons.Default.NetworkPing, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            activePingMs?.let { "${it} ms" } ?: "-- ms",
-                            color = inkSecondary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Bolt, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Fastest", color = inkPrimary, fontSize = 11.sp)
+                        }
                     }
-                }
 
-                Surface(
-                    color = if (prefs.killSwitch) goldAccent.copy(alpha = 0.20f) else Color(0xFF1A110A).copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, if (prefs.killSwitch) goldAccent else cardStroke),
-                    modifier = Modifier.clickable(onClick = onToggleKillSwitch)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = goldAccent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.7f)),
+                        modifier = Modifier.clickable(onClick = onOpenSpeedometer)
                     ) {
-                        Icon(Icons.Default.Security, null, tint = goldAccent, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Kill Switch", color = inkPrimary, fontSize = 10.sp)
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Speed, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                if (liveDownloadMbps > 0f) String.format(Locale.US, "%.1f Mbps", liveDownloadMbps) else "Speedometer",
+                                color = inkPrimary,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
-                }
 
-                Surface(
-                    color = if (prefs.autoConnect) goldAccent.copy(alpha = 0.20f) else Color(0xFF1A110A).copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, if (prefs.autoConnect) goldAccent else cardStroke),
-                    modifier = Modifier.clickable(onClick = onToggleAutoConnect)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = Color(0xFF1A110A).copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, cardStroke.copy(alpha = 0.6f))
                     ) {
-                        Icon(Icons.Default.Sync, null, tint = goldAccent, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Auto", color = inkPrimary, fontSize = 10.sp)
+                        Row(
+                            Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.NetworkPing, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                activePingMs?.let { "${it} ms" } ?: "-- ms",
+                                color = inkSecondary,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
-                }
 
-                Surface(
-                    color = Color(0xFF1A110A).copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, cardStroke),
-                    modifier = Modifier.clickable(onClick = onCycleDns)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = if (prefs.killSwitch) goldAccent.copy(alpha = 0.20f) else Color(0xFF1A110A).copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, if (prefs.killSwitch) goldAccent else cardStroke),
+                        modifier = Modifier.clickable(onClick = onToggleKillSwitch)
                     ) {
-                        Icon(Icons.Default.Dns, null, tint = goldAccent, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(prefs.dnsProvider, color = inkPrimary, fontSize = 10.sp)
+                        Row(
+                            Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Security, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Kill Switch", color = inkPrimary, fontSize = 10.sp)
+                        }
+                    }
+
+                    Surface(
+                        color = if (prefs.autoConnect) goldAccent.copy(alpha = 0.20f) else Color(0xFF1A110A).copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, if (prefs.autoConnect) goldAccent else cardStroke),
+                        modifier = Modifier.clickable(onClick = onToggleAutoConnect)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Sync, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Auto", color = inkPrimary, fontSize = 10.sp)
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0xFF1A110A).copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, cardStroke),
+                        modifier = Modifier.clickable(onClick = onCycleDns)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Dns, null, tint = goldAccent, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(prefs.dnsProvider, color = inkPrimary, fontSize = 10.sp)
+                        }
                     }
                 }
             }
